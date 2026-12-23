@@ -33,34 +33,6 @@ def test_clean_keeps_latest_release_and_tie_rule():
     assert dd.clean(rows, tie="last")["값"].tolist() == [3.0]
 
 
-def test_recent_previous_value_names_its_own_period():
-    df = dd.clean(raw(cpi("미국", "2026-9", 3.7), cpi("미국", "2026-11", 3.7, "2026-12-11")))
-    table, missing = dd.recent(df, TODAY)
-    assert missing == 0
-    row = table.iloc[0]
-    assert (row["기준시점_text"], row["이전치"], row["이전시점"]) == ("2026-11", 3.7, "2026-09")
-
-
-def test_recent_order_missing_and_future_release():
-    df = dd.clean(raw(cpi("유로존", "2026-11", 1), cpi("한국", "2026-11", 2), cpi("일본", "2026-11", 3, "2026-12-18"),
-                      cpi("중국", "2026-11", 4, None), cpi("미국", "2026-11", 5, "2027-12-10")))
-    table, missing = dd.recent(df, TODAY)
-    assert table["국가"].tolist() == ["일본", "한국", "유로존"]
-    assert missing == 2
-
-
-def test_recent_handles_empty():
-    table, missing = dd.recent(dd.clean(raw(cpi("한국", "2024", 1))), TODAY)
-    assert table.empty and missing == 0
-
-
-def test_summary_latest_only():
-    df = dd.clean(raw(cpi("한국", "2026-10", 2.8), cpi("한국", "2026-11", 2.7), rate("한국", "2026-11", 3.25)))
-    s = dd.summary(df)
-    assert s[("한국", "CPI")]["값"] == 2.7
-    assert ("한국", "실업률") not in s
-
-
 def test_timeline_breaks_missing_month():
     t = dd.timeline(dd.clean(raw(cpi("미국", "2026-9", 3.7), cpi("미국", "2026-11", 3.7))))
     assert t["기준시점_text"].tolist() == ["2026-09", "2026-10", "2026-11"]
@@ -100,38 +72,84 @@ def test_last_years():
     assert dd.last_years(df.iloc[:0], 1).empty
 
 
-def test_compare_groups_split_by_unit_and_basis():
-    df = dd.clean(raw(cpi("한국", "2026-11", 1), cpi("미국", "2026-11", 1), cpi("일본", "2026-11", 1, base="전기비"),
-                      rate("한국", "2026-11", 3), ("미국", "기준금리", "매월", "2026-11", 4, "%", None, "Fed", None),
-                      ("한국", "실업률", "매월", "2026-11", 2.6, "%", None, "통계청", "계절조정"),
-                      ("일본", "실업률", "매월", "2026-11", 2.4, "%", None, "후생노동성", "-")))
-    qoq = dd.clean(raw(cpi("한국", "2026-11", 0.1, base="전기비")), tie="last")
-    g = dd.compare_groups(df, qoq)
-    assert set(g["CPI (%, 전동비)"]["국가"]) == {"한국", "미국"}
-    assert set(g["CPI (%, 전기비)"]["국가"]) == {"일본", "한국"}
-    assert set(g["기준금리 (%)"]["국가"]) == {"한국", "미국"}
-    assert set(g["실업률 (%)"]["국가"]) == {"한국", "일본"}
-    # 나라가 많은 기준이 먼저
-    assert list(dd.compare_groups(df, None)) == ["기준금리 (%)", "실업률 (%)", "CPI (%, 전동비)", "CPI (%, 전기비)"]
-
-
-def test_compare_groups_prefers_sheet_value_over_auto_collected():
-    df = dd.clean(raw(cpi("한국", "2026-11", 0.3, base="전기비")))
-    qoq = dd.clean(raw(cpi("한국", "2026-11", 0.1, base="전기비"), cpi("한국", "2026-10", 0.2, base="전기비")))
-    g = dd.compare_groups(df, qoq)["CPI (%, 전기비)"]
-    assert sorted(g["값"]) == [0.2, 0.3]
-
-
-def test_specs():
-    step = dd.line_spec(True, ["2026-10", "2026-11"])
-    assert step["layer"][0]["encoding"]["x"]["scale"]["domain"] == ["2026-10", "2026-11"]
-    assert step["layer"][0]["mark"]["interpolate"] == "step-after"
-    assert "interpolate" not in dd.line_spec(False, [])["layer"][0]["mark"]
-    color = dd.compare_spec(["미국", "한국"], False, [])["layer"][0]["encoding"]["color"]["scale"]
-    assert dict(zip(color["domain"], color["range"]))["한국"] == dd.COUNTRY_COLORS["한국"]
-    assert len(set(dd.COUNTRY_COLORS.values())) == len(dd.COUNTRY_ORDER) == 9
-
-
 @pytest.mark.parametrize("ind,val,out", [("기준금리", 3.25, "3.25"), ("CPI", 2.66, "2.7"), ("수출", 1234.5, "1,234.5"), ("CPI", None, "–")])
 def test_fmt(ind, val, out):
     assert dd.fmt(ind, val) == out
+
+
+def monthly(country, ind, values, base="전동비", unit="%", start="2023-01"):
+    days = pd.date_range(start + "-01", periods=len(values), freq="MS")
+    return [(country, ind, "매월", f"{d.year}-{d.month}", v, unit, "2026-12-10", "기관", base) for d, v in zip(days, values)]
+
+
+def book(rows, extra=()):
+    return dd.build(dd.clean(raw(*rows)), dd.clean(raw(*extra)) if extra else None)
+
+
+def test_yoy_is_main_and_qoq_is_sub_whichever_tab_holds_them():
+    b = book(monthly("한국", "CPI", [2, 3]) + monthly("미국", "산업생산", [.1, .2], "전기비"),
+             monthly("한국", "CPI", [.4, .5], "전기비") + monthly("미국", "산업생산", [1, 2]))
+    kr, us = b["한국", "CPI"], b["미국", "산업생산"]
+    assert (kr.basis, kr.last["값"], kr.sub_basis, kr.sub_last["값"]) == ("전동비", 3, "전기비", .5)
+    assert (us.basis, us.last["값"], us.sub_basis, us.sub_last["값"]) == ("전동비", 2, "전기비", .2)
+
+
+def test_only_one_basis_and_level_series():
+    b = book(monthly("일본", "산업생산", [1, 2], "전기비") + [rate("한국", "2026-11", 3.0)])
+    assert b["일본", "산업생산"].yoy is None and b["일본", "산업생산"].qoq is not None
+    assert b["한국", "기준금리"].basis == "" and b["한국", "기준금리"].qoq is None
+
+
+def test_sheet_value_wins_over_auto_collected_same_basis():
+    b = book(monthly("한국", "CPI", [2, 3]), monthly("한국", "CPI", [9, 9]))
+    assert b["한국", "CPI"].main["값"].tolist() == [2, 3]
+
+
+def test_blank_basis_follows_the_rest_of_the_series():
+    b = book(monthly("한국", "CPI", [2, 3]) + [cpi("한국", "2023-03", 4, base=None)])
+    assert b["한국", "CPI"].basis == "전동비" and b["한국", "CPI"].last["값"] == 4
+
+
+def test_us_trade_is_converted_and_mislabeled_rows_are_excluded():
+    # 앞의 21개월은 증가율이 금액 단위로 적혀 있다
+    rows = monthly("미국", "수출", [5.0] * 21 + [2000.0] * 12 + [2200.0], "당월", "억USD")
+    s = book(rows)["미국", "수출"]
+    assert s.converted and s.unit == "%" and s.main["기준시점_text"].tolist() == ["2025-10"]
+    assert round(s.last["값"], 6) == 10 and round(s.sub_last["값"], 6) == 10 and len(s.sub) == 12
+
+
+def test_position_needs_eight_values():
+    assert dd.position(book(monthly("한국", "CPI", range(7)))["한국", "CPI"]) is None
+    assert dd.position(book(monthly("한국", "CPI", range(8)))["한국", "CPI"]) == 1
+
+
+def test_late_only_after_two_steps():
+    b = book([rate("한국", "2026-12", 3), rate("미국", "2026-11", 4), rate("베트남", "2026-4", 4.5)])
+    assert [dd.is_late(b[c, "기준금리"], b) for c in ("한국", "미국", "베트남")] == [False, False, True]
+
+
+def test_releases_show_values_as_first_published():
+    rows, missing = dd.releases(dd.parse(raw(
+        cpi("한국", "2026-10", 2.4, "2026-11-04"), cpi("한국", "2026-11", 2.7, "2026-12-02"),
+        cpi("한국", "2026-10", 2.5, "2026-12-02"), cpi("한국", "2026-11", 2.8, "2026-12-20"),
+        cpi("미국", "2026-11", 3.0, None), cpi("일본", "2026-11", 2.0, "2027-12-01"))), TODAY)
+    assert rows["발표일"].dt.strftime("%m-%d").tolist() == ["12-20", "12-02", "11-04"]
+    assert rows["값"].tolist() == [2.8, 2.7, 2.4]
+    assert rows.loc[1, "이전치"] == 2.5 and rows.loc[1, "수정"] == 1
+    assert missing == 2
+
+
+def test_releases_handle_no_dates():
+    rows, missing = dd.releases(dd.parse(raw(cpi("한국", "2026-11", 2.0, None))), TODAY)
+    assert rows.empty and missing == 1
+
+
+def test_moves_compare_displayed_values():
+    b = book(monthly("한국", "CPI", [2.71, 2.74]) + monthly("미국", "CPI", [3, 2]) + monthly("일본", "CPI", [1, 2]))
+    assert dd.moves(b.values()) == (["일본"], ["미국"], ["한국"])
+
+
+def test_real_rates_mark_late_values():
+    b = book([rate("한국", "2026-12", 3.25), cpi("한국", "2026-11", 2.7), rate("베트남", "2026-4", 4.5), cpi("베트남", "2026-11", 3.1)])
+    got = dd.real_rates(b)
+    assert [(c, round(d, 2), late) for c, _, _, d, late in got] == [("베트남", 1.4, "금리 2026-04"), ("한국", .55, "")]

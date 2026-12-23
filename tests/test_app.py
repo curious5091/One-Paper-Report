@@ -1,9 +1,17 @@
+import base64
+import io
+import json
+import zipfile
 from unittest import mock
 
 import pandas as pd
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
+
+import dashboard_data as dd
+import report
+import views
 
 COLS = ["국가", "지표", "빈도", "기준시점", "값", "단위", "발표일", "출처", "기준점"]
 MONTHS = [f"2026-{m}" for m in range(1, 12)]
@@ -29,7 +37,7 @@ def qoq():
 def run():
     patches = []
 
-    def start(qoq_sheet):
+    def start(qoq_sheet, **params):
         def read(sheet):
             if sheet == "Database":
                 return database()
@@ -45,8 +53,11 @@ def run():
             p.start()
             patches.append(p)
         st.cache_data.clear()
+        st.cache_resource.clear()
         at = AppTest.from_file("../app.py", default_timeout=30)
         at.secrets["gcp"] = {}
+        for k, v in params.items():
+            at.query_params[k] = v
         at.run()
         assert not at.exception, at.exception
         return at
@@ -56,75 +67,56 @@ def run():
         p.stop()
 
 
-def click(at, key):
-    at.button(key=key).click().run()
-    assert not at.exception, at.exception
-    return at
-
-
 def page(at):
-    return " ".join(h.proto.body for h in at.get("html"))
+    """화면 부품에 넘긴 HTML."""
+    return json.loads(at.get("bidi_component")[0].proto.json)["html"]
 
 
-def test_first_screen_lists_recent_releases_and_summary(run):
-    at = run(qoq())
-    assert [s.value for s in at.subheader] == ["최근 발표", "주요 지표 요약"]
-    body = page(at)
-    assert "&lt;b&gt;BEA&lt;/b&gt;" in body and "<b>BEA</b>" not in body
-    assert any("잘못 적힌 3건" in c.value for c in at.caption)
+@pytest.mark.parametrize("view, words", [
+    ("board", ["9개국 지표 상황판", "한국 소비자물가", "전기비 <b>0.2</b>"]),
+    ("week", ["다음 기준금리 결정", "자주 보는 지표", "&lt;b&gt;BEA&lt;/b&gt;"]),
+    ("theme", ["나라별 소비자물가", "최신 값 순위", "물가를 뺀 기준금리"]),
+    ("country", ["소비자물가", "설비투자"]),
+    ("report", ["인쇄용 리포트"]),
+])
+def test_every_menu_opens(run, view, words):
+    text = page(run(qoq(), view=view))
+    for w in words:
+        assert w in text
+    assert "<b>BEA</b>" not in text
 
 
-def test_country_switch_keeps_working_when_indicator_is_absent(run):
-    at = click(run(qoq()), "view_dashboard")
-    at.multiselect(key="indicators_한국").set_value(["설비투자", "CPI"]).run()
-    at.selectbox(key="country").set_value("미국").run()
-    assert not at.exception
-    assert "설비투자" not in at.multiselect(key="indicators_미국").options
+def test_wrong_address_falls_back_to_defaults(run):
+    text = page(run(qoq(), view="theme", theme="없음", ind="<x>", c="프랑스,한국,한국", p="99"))
+    assert "나라별 소비자물가" in text and "<x>" not in text
 
 
-def test_dashboard_offers_qoq_when_collected(run):
-    at = click(run(qoq()), "view_dashboard")
-    assert [b for b in at.get("button_group") if b.key == "basis"]
-    at.button_group(key="basis").set_value("전기비").run()
-    assert not at.exception
-    assert any("**CPI** (%, 전기비)" in m.value for m in at.markdown)
+def test_overlay_shows_both_bases_and_caps_countries(run):
+    text = page(run(qoq(), view="theme", ind="CPI", c="한국,미국"))
+    assert "한국 전동비" in text and "한국 전기비" in text and "전기비 자료가 없는 나라: 미국" in text
 
 
-def test_dashboard_without_auto_collected_tab(run):
-    for sheet in (None, pd.DataFrame(columns=COLS)):
-        at = click(run(sheet), "view_dashboard")
-        assert not [b for b in at.get("button_group") if b.key == "basis"]
-        assert "CPI (%, 전기비)" not in at.selectbox(key="group").options
+def test_missing_qoq_tab_keeps_the_rest(run):
+    text = page(run(None))
+    assert "전기비 자료를 읽지 못해" in text and "9개국 지표 상황판" in text
 
 
-def test_compare_without_country_shows_guide(run):
-    at = click(run(qoq()), "view_dashboard")
-    at.multiselect(key="countries_CPI (%, 전동비)").set_value([]).run()
-    assert not at.exception
-    assert any("국가를 하나 이상" in i.value for i in at.info)
+def test_report_puts_qoq_under_yoy():
+    df = dd.clean(database())
+    text = report.build(df, dd.build(df, dd.clean(qoq())), "2026-12-23 17:00")
+    assert text.index("<b>CPI</b>") < text.index("%, 전기비") < text.index("<b>설비투자</b>")
+    assert "2026-12-23 17:00" in text
 
 
-def test_compare_survives_country_without_data_in_period(run):
-    global database
-    original = database
-    rows = [("베트남", "기준금리", "수시", "2025-4", 4.5, "%", None, "SBV", "-"),
-            ("한국 ", "CPI", "매월", "2026-12", 2.2, "%", "2026-12-20", "통계청", None),
-            ("한국", "CPI", "매월", "2062-12", 9.9, "%", "2026-12-20", "통계청", "전동비"),
-            (None, "CPI", "매월", "2026-11", 1, "%", None, None, "전동비"),
-            ("대만", "근원CPI", "매월", "2026-11", 1, "%", "2026-12-20", "DGBAS", "전동비")]
-    database = lambda: pd.concat([original(), pd.DataFrame(rows, columns=COLS)])
-    try:
-        at = click(run(qoq()), "view_dashboard")
-        assert any("빠진 값: 한국 2026-12" in c.value for c in at.caption)
-        assert at.selectbox(key="country").options.count("한국") == 1
-        at.selectbox(key="group").set_value("기준금리 (%)").run()
-        at.multiselect(key="countries_기준금리 (%)").set_value(["한국", "베트남"]).run()
-        at.button_group(key="compare_period").set_value("최근 1년").run()
-        assert not at.exception, at.exception
-        assert any("베트남: 이 기간에 값이 없습니다" in c.value for c in at.caption)
-    finally:
-        database = original
+def test_report_labels_us_gdp_basis():
+    rows = [("미국", "GDP(분기)", "분기", f"2026-{m}", 4.3, "%", "2026-11-25", "BEA", "전기비연율") for m in (3, 6, 9)]
+    extra = [(*r[:4], 2.3, *r[5:8], "전동비") for r in rows]
+    df = dd.clean(pd.DataFrame(rows, columns=COLS))
+    text = report.build(df, dd.build(df, dd.clean(pd.DataFrame(extra, columns=COLS))), "")
+    assert text.index("<b>전동비</b>") < text.index("<td>2.3</td>") < text.index("<b>전기비연율</b>") < text.index("<td>4.3</td>")
 
 
-def test_report_still_renders(run):
-    click(run(qoq()), "view_report")
+def test_excel_keeps_numbers_as_numbers():
+    data = base64.b64decode(views.excel("제목", ["기준시점", "값"], [["2026-11", "−1,216.6"], ["2026-10", ""]], "출처"))
+    sheet = zipfile.ZipFile(io.BytesIO(data)).read("xl/worksheets/sheet1.xml").decode()
+    assert "<v>-1216.6</v>" in sheet
