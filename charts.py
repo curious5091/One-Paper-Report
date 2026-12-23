@@ -121,9 +121,14 @@ def time_axis(p, x1, y):
     return out
 
 
-def window(frames, years):
-    """여러 자료를 같은 기간으로 자른다. (자른 자료들, 시작, 끝)"""
-    end = max(f['기준시점'].max() for f in frames)
+def window(frames, years, end=None):
+    """여러 자료를 같은 기간으로 자른다. (자른 자료들, 시작, 끝)
+
+    end까지의 기간에 값이 하나도 없으면 자료가 끝나는 시점에 맞춘다.
+    """
+    newest = max(f['기준시점'].max() for f in frames)
+    if end is None or (years is not None and newest <= end - pd.DateOffset(years=years)):
+        end = newest
     cut = [f if years is None else f[f['기준시점'] > end - pd.DateOffset(years=years)] for f in frames]
     known = [f for f in cut if not f.empty]
     return cut, min(f['기준시점'].min() for f in known), end
@@ -145,13 +150,13 @@ def _points(p, groups):
     return [at[d] for d in sorted(at)]
 
 
-def pair(series, years=3, w=356, line_h=170, bar_h=84, others=(), main_range=None, bar_range=None, note=''):
+def pair(series, years=3, w=356, line_h=170, bar_h=84, others=(), main_range=None, bar_range=None, note='', end=None):
     """위에는 큰 기준(전동비 등)의 선, 아래에는 전기비 막대. 시간축을 함께 쓴다."""
     bars_only = series.basis in (dd.QOQ, dd.ANNUALIZED)
     line = None if bars_only else series.main
     bars = series.qoq
     frames = [f for f in (line, bars) if f is not None]
-    cut, x0, x1 = window(frames, None if series.indicator == 'GDP(연간)' else years)
+    cut, x0, x1 = window(frames, None if series.indicator == 'GDP(연간)' else years, end)
     line = cut[0] if line is not None else None
     bars = cut[-1] if bars is not None and not cut[-1].empty else None
     left, right, y, body = 40, w - 6, 0, ''

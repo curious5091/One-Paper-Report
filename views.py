@@ -185,10 +185,16 @@ def change(indicator, now, before):
     return f"<s>직전 대비 </s><b>{'+' if d > 0 else '−'}{abs(d):g}%p</b>" if d else '직전과 같음'
 
 
+def short_period(row, beside):
+    """옆에 적힌 값과 시점이 다를 때 쓰는 짧은 시점. 해가 같은 월 자료만 '11월'로 줄인다."""
+    same_year = row['기준시점'].year == beside['기준시점'].year and 'Q' not in row['기준시점_text']
+    return f"{row['기준시점'].month}월" if same_year else row['기준시점_text']
+
+
 def second(s, short=True):
     """큰 값 아래에 붙는 작은 값. 전기비가 있으면 전기비, 금리·실업률은 직전 값과의 차이."""
     if s.sub is not None:
-        when = '' if s.sub_last['기준시점_text'] == s.last['기준시점_text'] else f" <i>{s.sub_last['기준시점'].month}월</i>"
+        when = f" <i>{short_period(s.sub_last, s.last)}</i>" if s.sub_last['기준시점_text'] != s.last['기준시점_text'] else ''
         return f"<span class='q'>{s.sub_basis} <b>{signed(s.indicator, s.sub_last['값'])}</b>{when}</span>"
     moved = change(s.indicator, s.last['값'], s.prev['값'] if s.prev is not None else None)
     if moved:
@@ -223,7 +229,7 @@ def board(state, book, recent):
         body += '</tr>'
     news = ''.join(
         f'<button class="news" data-go="{esc(query(state, cell=r["국가"] + "|" + r["지표"]))}"><span>{r["발표일"]:%m-%d}</span>'
-        f'<span>{esc(r["국가"])} {esc(r["지표"])}</span><b>{signed(r["지표"], r["값"])}</b><span>{signed(r["지표"], r["이전치"])}</span></button>'
+        f'<span>{esc(r["국가"])} {esc(r["지표"])} <small>{esc(dd.growth_kind(r["기준점"]))}</small></span><b>{signed(r["지표"], r["값"])}</b><span>{signed(r["지표"], r["이전치"])}</span></button>'
         for _, r in recent.head(7).iterrows())
     return (f'<main class="board"><section class="panel"><div class="title"><h1>9개국 지표 상황판</h1>'
             '<p>큰 숫자는 전동비, 작은 숫자는 전기비입니다. 칸 색은 그 나라의 최근 3년 범위에서 지금 값의 위치이며 좋고 나쁨이 아닙니다.</p>'
@@ -305,7 +311,8 @@ def _release(state, r, book):
     s = book.get((r['국가'], r['지표']))
     i, value = r['지표'], f"<b class='num'>{signed(r['지표'], r['값'])}</b>"
     cols = {dd.YOY: '', dd.QOQ: '', '': ''}
-    kind = r['기준점'] if r['기준점'] in (dd.YOY, dd.QOQ, dd.ANNUALIZED) else ''
+    kind = dd.growth_kind(r['기준점'])
+    converted = s is not None and s.converted  # 금액으로 발표된 미국 수출·수입
     cols[dd.QOQ if kind == dd.ANNUALIZED else kind] = value + (' <small>연율</small>' if kind == dd.ANNUALIZED else '')
     note = ''
     if s is not None:
@@ -317,15 +324,16 @@ def _release(state, r, book):
         if s.last['기준시점_text'] == r['기준시점_text'] and s.basis == kind:
             v = dd.last_years(s.main, 3)['값']
             note = '' if len(v) < 8 or v.max() == v.min() else '최근 3년 중 가장 높음' if s.last['값'] >= v.max() else '최근 3년 중 가장 낮음' if s.last['값'] <= v.min() else ''
-    if kind == '':
+    if kind == '' and not converted:
         cols[''] += f" <small>{change(i, r['값'], r['이전치']) or esc(r['기준점'] if r['기준점'] != '-' else '')}</small>"
     shown = None if s is None else s.sub if s.sub is not None and kind == s.sub_basis else s.main
-    value_cells = f"<td colspan='2'>{cols['']}</td>" if kind == '' else f"<td>{cols[dd.YOY] or '–'}</td><td>{cols[dd.QOQ] or '–'}</td>"
+    value_cells = f"<td colspan='2'>{cols['']}</td>" if kind == '' and not converted else f"<td>{cols[dd.YOY] or '–'}</td><td>{cols[dd.QOQ] or '–'}</td>"
     more = f"{esc(r['기준시점_text'])}" + (f", 과거 {r['수정']}개 시점 수정" if r['수정'] else '')
+    amount = f"금액 {signed(i, r['값'])}" if converted else ''
     title = go(state, f'{esc(r["국가"])} {esc(i)}', cls='plain', view='board', cell=s.key) if s is not None else f'{esc(r["국가"])} {esc(i)}'
     prev = f"{signed(i, r['이전치'])} <small>{esc(r['이전시점'])}</small>" if pd.notna(r['이전치']) else '–'
     return (f"<tr><td>{title}<small class='line'>{more}</small></td>{value_cells}<td>{prev}</td>"
-            f"<td>{charts.spark(shown, 120, 28, charts.MAIN, 1.8) if shown is not None else ''}</td><td>{f'<b>{note}</b><br>' if note else ''}<small>{esc(r['단위'])}, {esc(r['출처'])}</small></td></tr>")
+            f"<td>{charts.spark(shown, 120, 28, charts.MAIN, 1.8) if shown is not None else ''}</td><td>{f'<b>{note}</b><br>' if note else ''}<small>{amount}{esc(r['단위'])}, {esc(r['출처'])}</small></td></tr>")
 
 
 # --- 주제별 ---
@@ -350,6 +358,8 @@ def headline(indicator, items):
 
 
 def theme(state, book):
+    if not any(i == state.ind for _, i in book):
+        return f'<main><section class="panel"><p>시트에 {esc(state.theme)} 지표가 없습니다.</p></section></main>'
     items = [book[(c, state.ind)] for c in dd.in_order([c for c, i in book if i == state.ind], dd.COUNTRY_ORDER)]
     inds = {i for _, i in book}
     tabs = ''.join(go(state, t, state.theme == t, 'tab', theme=t, ind=next((i for i in v if i in inds), v[0]), c='') for t, v in THEMES.items())
@@ -377,14 +387,15 @@ def _multiples(state, items, note):
     lines = [s for s in items if s.basis not in (dd.QOQ, dd.ANNUALIZED)]
     bars = [s for s in items if s.qoq is not None and s.qoq_basis == dd.QOQ]
     years = None if state.ind == 'GDP(연간)' else state.years
-    main_range = charts.value_range([dd.last_years(s.main, years) for s in lines]) if lines and same_unit else None
-    bar_range = charts.value_range([dd.last_years(s.qoq, years) for s in bars], zero=True) if bars else None
+    end = max(f['기준시점'].max() for s in items for f in (s.main, s.sub) if f is not None)
+    main_range = charts.value_range(charts.window([s.main for s in lines], years, end)[0]) if lines and same_unit else None
+    bar_range = charts.value_range(charts.window([s.qoq for s in bars], years, end)[0], zero=True) if bars else None
     cards = ''
     for s in items:
         others = [o.main for o in lines if o is not s] if same_unit and s in lines else []
         cards += (f'<div class="card"><div class="cardhead">{go(state, esc(s.country), cls="plain", view="board", cell=s.key)}<span class="v">{signed(s.indicator, s.last["값"])}</span></div>'
                   f'<div class="cardsub"><span>{esc(s.last["기준시점_text"])}</span>{second(s, False)}</div>'
-                  + charts.pair(s, state.years, 300, 112, 62, others, main_range, bar_range if s.qoq_basis == dd.QOQ else None, note) + '</div>')
+                  + charts.pair(s, state.years, 300, 112, 62, others, main_range, bar_range if s.qoq_basis == dd.QOQ else None, note, end) + '</div>')
     scale = '눈금은 나라끼리 같고, 회색 선은 나머지 나라입니다.' if same_unit else '나라마다 단위가 달라 눈금도 따로입니다.'
     head, rows = rows_of(items, state.years)
     return (f'<section class="panel take"><div class="title"><h2>나라별 {esc(name(state.ind))}</h2><p>선은 전동비, 막대는 전기비. {scale}</p></div>'
@@ -437,6 +448,8 @@ def _ranking(state, items, book):
             last = '<td colspan="2" class="none">–</td>'
         else:
             q = s.qoq.iloc[-1]['값']
+            if s.sub is not None and s.sub_last['기준시점_text'] != s.last['기준시점_text']:
+                when = f"<small>{s.last['기준시점_text']}, {s.sub_basis}는 {short_period(s.sub_last, s.last)}</small>"
             last = (f'<td>{_bar(q, most_q)}</td><td class="num">{signed(s.indicator, q)}</td>' if s.qoq_basis == dd.QOQ
                     else f'<td><small>연율</small></td><td class="num">{signed(s.indicator, q)}</td>')
         rows += f'<tr class="{"late" if late else ""}"><th>{esc(s.country)}{when}</th>{first}{last}</tr>'

@@ -120,3 +120,16 @@ def test_excel_keeps_numbers_as_numbers():
     data = base64.b64decode(views.excel("제목", ["기준시점", "값"], [["2026-11", "−1,216.6"], ["2026-10", ""]], "출처"))
     sheet = zipfile.ZipFile(io.BytesIO(data)).read("xl/worksheets/sheet1.xml").decode()
     assert "<v>-1216.6</v>" in sheet
+
+
+def test_report_escapes_cells_and_uses_the_common_basis():
+    rows = [("미국", "GDP(분기)", "분기", f"2026-{m}", 4.3, "%", "2026-11-25", "BEA", b) for m, b in ((3, "전기비연율"), (6, "전기비연율"), (9, None))]
+    rows.append(("<img src=x>", "CPI", "매월", "2026-11", 1, "<i>", "2026-12-01", "x", "전동비"))
+    df = dd.clean(pd.DataFrame(rows, columns=COLS))
+    text = report.build(df, dd.build(df), "")
+    assert "<b>전동비</b>" not in text and "<b>전기비연율</b>" in text
+    assert "<img src=x>" not in text and "(<i>" not in text
+
+
+def test_board_news_names_the_basis(run):
+    assert "미국 PCE <small>전동비</small>" in page(run(qoq()))
