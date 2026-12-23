@@ -1,3 +1,5 @@
+import html as html_lib
+
 import streamlit as st
 import gspread
 from gspread_dataframe import get_as_dataframe
@@ -6,6 +8,8 @@ from collections import defaultdict
 from google.oauth2.service_account import Credentials
 from datetime import datetime
 from pytz import timezone
+
+import dashboard_data as dd
 
 # 1. 인증 및 설정
 scope = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
@@ -17,86 +21,148 @@ st.set_page_config(page_title="One Page Economic Report - IBK ERI", layout="wide
 # 업로드하신 QR 코드 이미지의 Raw 링크 설정
 QR_CODE_URL = "https://raw.githubusercontent.com/curious5091/One-Paper-Report/main/QR_ibk_eri_bot.png"
 
+# 운영 주소가 아닌 곳(시험용 앱)에서는 제목 옆에 표시한다
+is_test_app = bool(st.context.url) and 'oper-ibkeri.streamlit.app' not in st.context.url
+test_badge = "<span style='font-size:11pt; background:#fff3cd; color:#664d03; border-radius:6px; padding:3px 10px; margin-left:12px; vertical-align:middle;'>시험용</span>" if is_test_app else ""
+
 # [메인 페이지] 화면 표시용 헤더
 st.markdown(f"""
-    <div style='display: flex; align-items: center; justify-content: flex-start; gap: 40px; margin-bottom: 25px; flex-wrap: wrap;'>
-        <div style='display: flex; align-items: center; gap: 16px;'>
-            <img src='https://raw.githubusercontent.com/curious5091/One-Paper-Report/main/ibk_eri_oper.png' width='110'/>
-            <h1 style='font-size:26pt; margin:0;'>One Page Economic Report - IBK ERI   (ver.2.1)</h1>
+    <div style='display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 8px;'>
+        <div style='display: flex; align-items: center; gap: 14px;'>
+            <img src='https://raw.githubusercontent.com/curious5091/One-Paper-Report/main/ibk_eri_oper.png' width='64'/>
+            <div>
+                <h1 style='font-size:21pt; margin:0; padding:0;'>One Page Economic Report - IBK ERI   (ver.2.1){test_badge}</h1>
+                <div style='font-size:9pt; color:#555; margin-top:4px;'>Made by curious@ibk.co.kr with ChatGPT / Version up with Gemini</div>
+            </div>
         </div>
-        <div style='text-align: center; padding: 8px; border: 2px solid #007bff; border-radius: 8px; background-color: #f0f7ff; min-width: 140px;'>
-            <img src='{QR_CODE_URL}' width='120' style='display: block; margin: 0 auto; border-radius: 4px;'/>
-            <span style='font-size:9pt; color:#007bff; font-weight: bold; display: block; margin-top: 6px;'>모바일 실시간 봇</span>
+        <div style='text-align: center; flex-shrink: 0;'>
+            <img src='{QR_CODE_URL}' width='84' style='display: block; margin: 0 auto;'/>
+            <span style='font-size:8pt; color:#0b57d0; font-weight: bold;'>모바일 실시간 봇</span>
         </div>
     </div>
 """, unsafe_allow_html=True)
 
-st.markdown("<div style='font-size:10pt; color:#555; margin-bottom:20px;'>Made by curious@ibk.co.kr with ChatGPT / Version up with Gemini</div>", unsafe_allow_html=True)
-
 if 'view_mode' not in st.session_state:
-    st.session_state.view_mode = None
+    st.session_state.view_mode = 'recent'
 
-# 2. 데이터 로딩 및 전처리 함수
-@st.cache_data(ttl=600)
+SHEET_ID = "1OSzr7Kb0CrfFSXaD60BLoPknJDo28kC1B_L6CgxxMOw"
+
+
+# 2. 데이터 로딩 (정리 규칙은 dashboard_data.clean)
+@st.cache_data(ttl=600, show_spinner=False)
 def get_clean_data():
-    sheet = gc.open_by_key("1OSzr7Kb0CrfFSXaD60BLoPknJDo28kC1B_L6CgxxMOw")
-    worksheet = sheet.worksheet("Database")
-    df = get_as_dataframe(worksheet).dropna(how='all')
-    df.columns = df.columns.str.strip()
-    
-    # 숫자형 데이터 변환 및 날짜 처리
-    df['값'] = pd.to_numeric(df['값'], errors='coerce')
-    df['기준시점'] = pd.to_datetime(df['기준시점'], format='%Y-%m', errors='coerce')
-    df['발표일'] = pd.to_datetime(df['발표일'], errors='coerce')
+    worksheet = gc.open_by_key(SHEET_ID).worksheet("Database")
+    return dd.clean(get_as_dataframe(worksheet))
 
-    def format_period(row):
-        d = row['기준시점']
-        if pd.isnull(d): return ""
-        if row['지표'] == 'GDP(분기)' or row['빈도'] == '분기':
-            q = (d.month - 1) // 3 + 1
-            return f"{d.year} Q{q}"
-        elif row['지표'] == 'GDP(연간)' or row['빈도'] == '연도':
-            return f"{d.year}"
-        return d.strftime('%Y-%m')
 
-    df['기준시점_text'] = df.apply(format_period, axis=1)
-    
-    # 중복 제거 및 유효 값 필터링
-    df_clean = df.sort_values(['국가', '지표', '기준시점', '발표일'], ascending=[True, True, False, False])
-    df_clean = df_clean.drop_duplicates(subset=['국가', '지표', '기준시점_text'], keep='first')
-    df_clean = df_clean[df_clean['값'].notna()]
-    
-    # [추가] 일본의 경우 '단칸' 지표 제외 로직
-    df_clean = df_clean[~((df_clean['국가'] == '일본') & (df_clean['지표'].str.contains('단칸', na=False)))]
-    
-    return df_clean
+@st.cache_data(ttl=600, show_spinner=False)
+def get_qoq_data():
+    """자동수집된 전기비 자료. 읽지 못하면 None을 돌려주고 전기비 선택만 숨긴다."""
+    try:
+        worksheet = gc.open_by_key(SHEET_ID).worksheet("자동수집_전기비")
+        return dd.clean(get_as_dataframe(worksheet), tie='last')
+    except Exception as e:
+        print(f"자동수집_전기비 탭을 읽지 못했습니다: {type(e).__name__}")
+        return None
 
-# 상단 버튼 (가로폭 조정 및 왼쪽 정렬)
-col_btn1, col_btn2, col_spacer = st.columns([1, 1, 4])
-with col_btn1:
-    if st.button("📥 인쇄용 리포트 조회", use_container_width=True):
-        st.session_state.view_mode = 'report'
-with col_btn2:
-    if st.button("📊 대시보드 시각화 조회", use_container_width=True):
-        st.session_state.view_mode = 'dashboard'
+
+TABLE_STYLE = """<style>
+.t {border-collapse:collapse; width:100%; font-size:15px; color:#222;}
+.t th {text-align:left; font-weight:600; color:#555; font-size:13px; border-bottom:1px solid #bbb; padding:6px 10px; white-space:nowrap;}
+.t td {border-bottom:1px solid #e6e6e6; padding:7px 10px; font-variant-numeric:tabular-nums;}
+.t .n {text-align:right; white-space:nowrap;}
+.t .s {color:#666; font-size:13px;}
+</style>"""
+
+
+def esc(value):
+    return html_lib.escape('' if pd.isna(value) else str(value))
+
+
+def recent_table(rows):
+    body = ''
+    for _, r in rows.iterrows():
+        prev = f"{dd.fmt(r['지표'], r['이전치'])} <span class='s'>({esc(r['이전시점'])})</span>" if pd.notna(r['이전치']) else '–'
+        body += (f"<tr><td style='white-space:nowrap'>{r['발표일']:%m-%d}</td><td style='white-space:nowrap'>{esc(r['국가'])}</td>"
+                 f"<td style='white-space:nowrap'><b>{esc(r['지표'])}</b></td><td class='s'>{esc(r['기준시점_text'])}</td>"
+                 f"<td class='n'><b>{dd.fmt(r['지표'], r['값'])}</b></td><td class='n'>{prev}</td>"
+                 f"<td class='s'>{esc(dd.unit_label(r['단위'], r['기준점'], r['지표']))}</td><td class='s'>{esc(r['출처'])}</td></tr>")
+    return (f"{TABLE_STYLE}<table class='t'><tr><th>발표일</th><th>국가</th><th>지표</th><th>기준시점</th>"
+            f"<th class='n'>값</th><th class='n'>이전치</th><th>단위·기준</th><th>출처</th></tr>{body}</table>")
+
+
+def summary_table(cells, countries, today):
+    """요약표와, 열 제목의 기준과 다른 칸에 대한 주석."""
+    basis = {}
+    for ind in dd.SUMMARY_INDICATORS:
+        labels = [dd.unit_label(r['단위'], r['기준점'], ind) for (_, i), r in cells.items() if i == ind]
+        basis[ind] = max(sorted(set(labels)), key=labels.count) if labels else ''
+    notes, body = [], ''
+    for c in countries:
+        body += f"<tr><td style='white-space:nowrap'><b>{esc(c)}</b></td>"
+        for ind in dd.SUMMARY_INDICATORS:
+            r = cells.get((c, ind))
+            if r is None:
+                body += "<td class='n'>–</td>"
+                continue
+            value, mark = dd.fmt(ind, r['값']), ''
+            label = dd.unit_label(r['단위'], r['기준점'], ind)
+            if ind != '실업률' and label != basis[ind]:
+                mark = '*'
+                notes.append(f"{c} {ind}: {label}")
+            if pd.notna(r['발표일']) and 0 <= (today - r['발표일'].date()).days <= 7:
+                value = f"<b>{value}</b>"
+            body += f"<td class='n'>{mark}{value} <span class='s'>({esc(r['기준시점_text'])})</span></td>"
+        body += '</tr>'
+    head = ''.join(f"<th class='n'>{esc(i)} ({esc('%' if i == '실업률' else basis[i])})</th>" for i in dd.SUMMARY_INDICATORS)
+    return f"{TABLE_STYLE}<table class='t'><tr><th>국가</th>{head}</tr>{body}</table>", notes
+
+
+def set_view(mode):
+    st.session_state.view_mode = mode
+
+
+# 상단 버튼
+views = [('recent', "🕒 최근 발표"), ('report', "📥 인쇄용 리포트 조회"), ('dashboard', "📊 대시보드 시각화 조회")]
+for col, (mode, label) in zip(st.columns([1, 1, 1, 1]), views):
+    col.button(label, key=f"view_{mode}", on_click=set_view, args=(mode,), width='stretch',
+               type='primary' if st.session_state.view_mode == mode else 'secondary')
+
+PERIODS = {'최근 1년': 1, '최근 3년': 3, '최근 5년': 5, '전체': None}
 
 # 3. 메인 로직 실행부
 if st.session_state.view_mode:
     with st.spinner("⏳ 데이터를 처리 중입니다..."):
         try:
             df = get_clean_data()
-            now = datetime.now(timezone('Asia/Seoul')).strftime("%Y-%m-%d %H:%M")
+            now_kst = datetime.now(timezone('Asia/Seoul'))
+            now = now_kst.strftime("%Y-%m-%d %H:%M")
+            today = now_kst.date()
 
             # 정렬 기준 정의
-            country_order = ['한국', '미국', '중국', '일본', '유로존', '베트남', '인도', '인도네시아', '폴란드']
-            indicator_order = [
-                'GDP(연간)', 'GDP(분기)', '기준금리', '실업률', 'PCE', 'CPI', 'PPI', 
-                '무역수지', '수출', '수입', '소매판매', '산업생산', '건설투자', '설비투자', '부동산투자', '실질임금'
-            ]
+            country_order = dd.COUNTRY_ORDER
+            indicator_order = dd.INDICATOR_ORDER
             indicator_sort_dict = {ind: i for i, ind in enumerate(indicator_order)}
 
+            # --- [첫 화면] 최근 발표와 주요 지표 요약 ---
+            if st.session_state.view_mode == 'recent':
+                rows, missing = dd.recent(df, today)
+                st.subheader("최근 발표")
+                st.html(recent_table(rows.head(10)))
+                month = rows[(pd.Timestamp(today) - rows['발표일']).dt.days <= 30]
+                if len(month) > 10:
+                    with st.expander(f"최근 30일 모두 보기 ({len(month)}건)"):
+                        st.html(recent_table(month))
+                if missing:
+                    st.caption(f"최신 값의 발표일이 시트에 비어 있는 {missing}건은 이 목록에 나오지 않습니다.")
+
+                st.subheader("주요 지표 요약")
+                table, notes = summary_table(dd.summary(df), dd.in_order(df['국가'], country_order), today)
+                st.html(table)
+                st.caption(' · '.join(["굵은 값은 최근 7일 안에 발표된 값입니다."] + [f"* {n}" for n in notes]))
+
             # --- [MODE 1] 인쇄용 리포트 ---
-            if st.session_state.view_mode == 'report':
+            elif st.session_state.view_mode == 'report':
                 value_map = defaultdict(dict)
                 meta = {}
                 
@@ -218,47 +284,76 @@ if st.session_state.view_mode:
 
             # --- [MODE 2] 대시보드 시각화 ---
             elif st.session_state.view_mode == 'dashboard':
-                st.subheader("📊 경제 지표 시각화 대시보드")
-                
-                all_found_countries = df['국가'].unique()
-                sorted_countries = [c for c in country_order if c in all_found_countries] + [c for c in sorted(all_found_countries) if c not in country_order]
-                target_country = st.selectbox("조회할 국가를 선택하세요", sorted_countries)
-                
-                c_df = df[df['국가'] == target_country].copy()
-                present_inds = c_df['지표'].unique()
-                sorted_indicators = [i for i in indicator_order if i in present_inds] + [i for i in sorted(present_inds) if i not in indicator_order]
-                
-                default_selection = [i for i in ['GDP(연간)', 'GDP(분기)', '기준금리', 'CPI'] if i in sorted_indicators]
-                selected_inds = st.multiselect("확인할 지표를 선택하세요", sorted_indicators, default=default_selection)
-                
-                if selected_inds:
+                qoq = get_qoq_data()
+                by_country, compare = st.tabs(["국가별 지표", "국가 비교"])
+
+                with by_country:
+                    c1, c2, c3 = st.columns([1, 2, 1])
+                    target_country = c1.selectbox("국가", dd.in_order(df['국가'], country_order), key='country')
+                    period = c2.segmented_control("기간", list(PERIODS), default='최근 3년', required=True, key='period')
+                    c_df = df[df['국가'] == target_country]
+                    c_qoq = qoq[qoq['국가'] == target_country] if qoq is not None else None
+                    use_qoq = False
+                    if c_qoq is not None and not c_qoq.empty:
+                        use_qoq = c3.segmented_control("비교 기준", ['전동비', '전기비'], default='전동비',
+                                                       required=True, key='basis') == '전기비'
+
+                    options = dd.in_order(c_df['지표'], indicator_order)
+                    default = [i for i in ['GDP(연간)', 'GDP(분기)', '기준금리', 'CPI'] if i in options]
+                    selected = st.multiselect("지표", options, default=default, key=f'indicators_{target_country}')
+                    if use_qoq:
+                        st.caption("전기비는 자동수집 자료이며 최근 1~2년치만 있습니다. 전기비가 없는 지표는 원래 기준으로 보여줍니다.")
+                    if not selected:
+                        st.info("지표를 하나 이상 선택하세요.")
+
                     cols = st.columns(2)
-                    for i, ind in enumerate(selected_inds):
+                    for i, ind in enumerate(selected):
+                        source = c_qoq if use_qoq and ind in set(c_qoq['지표']) else c_df
+                        ind_df = source[source['지표'] == ind].sort_values('기준시점')
+                        last = ind_df.iloc[-1]
+                        if ind != 'GDP(연간)':
+                            ind_df = dd.last_years(ind_df, PERIODS[period])
                         with cols[i % 2]:
-                            ind_df = c_df[c_df['지표'] == ind].sort_values('기준시점').tail(12)
-                            if not ind_df.empty:
-                                st.write(f"**{ind} ({target_country})**")
-                                st.vega_lite_chart(ind_df, {
-                                    'mark': {'type': 'line', 'point': True, 'tooltip': True},
-                                    'encoding': {
-                                        'x': {'field': '기준시점_text', 'type': 'nominal', 'title': '기준시점', 'sort': None},
-                                        'y': {
-                                            'field': '값', 
-                                            'type': 'quantitative', 
-                                            'title': '수치',
-                                            'axis': {'format': '.1f'},
-                                            'scale': {'zero': False, 'padding': 20}
-                                        },
-                                        'color': {'value': '#007bff'}
-                                    },
-                                    'width': 'container',
-                                    'height': 300
-                                })
-                else:
-                    st.warning("표시할 지표 데이터가 없습니다.")
+                            st.markdown(f"**{ind}** ({dd.unit_label(last['단위'], last['기준점'], ind)})　"
+                                        f"최신 **{dd.fmt(ind, last['값'])}** ({last['기준시점_text']}, {last['출처']})")
+                            st.vega_lite_chart(dd.timeline(ind_df)[['기준시점_text', '값', '그림값']],
+                                               dd.line_spec(ind == '기준금리'), width='stretch', key=f'chart_{ind}')
+
+                with compare:
+                    groups = dd.compare_groups(df, qoq)
+                    c1, c2 = st.columns([1, 1])
+                    names = [n for n, g in groups.items() if g['국가'].nunique() > 1]
+                    name = c1.selectbox("지표 (단위와 기준이 같은 나라끼리)", names,
+                                        index=next((i for i, n in enumerate(names) if n.startswith('CPI')), 0), key='group')
+                    c_period = c2.segmented_control("기간", list(PERIODS), default='최근 3년', required=True, key='compare_period')
+                    group = groups[name]
+                    ind = group['지표'].iloc[0]
+                    available = dd.in_order(group['국가'], country_order)
+                    countries = st.multiselect("국가 (최대 5개)", available, default=available[:4],
+                                               max_selections=5, key=f'countries_{name}')
+                    if not countries:
+                        st.info("국가를 하나 이상 선택하세요.")
+                    else:
+                        countries = dd.in_order(countries, country_order)
+                        picked = group[group['국가'].isin(countries)]
+                        if ind != 'GDP(연간)':
+                            picked = dd.last_years(picked, PERIODS[c_period])
+                        lines = pd.concat([dd.timeline(picked[picked['국가'] == c]) for c in countries])
+                        lines = lines.sort_values('기준시점', kind='stable')
+                        st.vega_lite_chart(lines[['국가', '기준시점_text', '값', '그림값']],
+                                           dd.compare_spec(countries, ind == '기준금리'), width='stretch', key='compare_chart')
+                        if ind == '실업률':
+                            st.caption('기준 표기: ' + ', '.join(
+                                f"{c} {b if pd.notna(b) and b != '-' else '표기 없음'}"
+                                for c, b in picked.groupby('국가')['기준점'].last().reindex(countries).items()))
+                        auto = [c for c in countries if qoq is not None and '전기비)' in name
+                                and c in set(qoq.loc[qoq['지표'] == ind, '국가'])]
+                        if auto:
+                            st.caption(f"{', '.join(auto)}: 자동수집 자료이며 최근 1~2년치만 있습니다.")
+                        table = lines.pivot_table(index='기준시점_text', columns='국가', values='값', sort=False)[countries]
+                        table = table.sort_index(ascending=False).rename_axis('기준시점')
+                        st.dataframe(table.style.format(lambda v: dd.fmt(ind, v)), width='stretch', height=320)
 
         except Exception as e:
             st.error("데이터 처리 중 오류 발생")
             st.exception(e)
-else:
-    st.info("👆 버튼을 눌러 조회 방식을 선택하세요.")
