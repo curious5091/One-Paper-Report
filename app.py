@@ -4,7 +4,6 @@ from gspread_dataframe import get_as_dataframe
 import pandas as pd
 from collections import defaultdict
 from google.oauth2.service_account import Credentials
-import streamlit.components.v1 as components
 from datetime import datetime
 from pytz import timezone
 
@@ -215,7 +214,7 @@ if st.session_state.view_mode:
                     html += '</div>'
                 
                 html += '</body></html>'
-                components.html(html, height=1200, scrolling=True, width=1700)
+                st.iframe(html, height=1200, width=1700)
 
             # --- [MODE 2] 대시보드 시각화 ---
             elif st.session_state.view_mode == 'dashboard':
