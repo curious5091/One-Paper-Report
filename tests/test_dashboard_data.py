@@ -153,3 +153,33 @@ def test_real_rates_mark_late_values():
     b = book([rate("한국", "2026-12", 3.25), cpi("한국", "2026-11", 2.7), rate("베트남", "2026-4", 4.5), cpi("베트남", "2026-11", 3.1)])
     got = dd.real_rates(b)
     assert [(c, round(d, 2), late) for c, _, _, d, late in got] == [("베트남", 1.4, "금리 2026-04"), ("한국", .55, "")]
+
+
+def test_wrong_frequency_or_month_does_not_duplicate_a_period():
+    rows = monthly("한국", "CPI", [2, 3, 4]) + [("한국", "CPI", "분기", "2023-3", 5, "%", "2026-12-20", "기관", "전동비")]
+    rows = [r for r in rows if r[3] != "2023-2"]
+    s = book(rows)["한국", "CPI"]
+    assert s.main["기준시점_text"].tolist() == ["2023-01", "2023-03"] and s.last["값"] == 5
+    assert len(dd.timeline(s.main)) == 3
+
+
+def test_future_year_typo_is_dropped():
+    got = dd.clean(raw(cpi("한국", "2026-11", 2.7), cpi("한국", "2027-11", 9), rate("한국", "2026-12", 3),
+                       ("한국", "GDP(분기)", "분기", "2026-12", 1, "%", None, "한국은행", "전동비")), today=TODAY)
+    assert sorted(got["기준시점_text"]) == ["2026 Q4", "2026-11", "2026-12"]
+
+
+def test_other_basis_in_the_same_sheet_does_not_replace_the_main_value():
+    df = dd.clean(raw(*monthly("한국", "CPI", [2, 3]), ("한국", "CPI", "매월", "2023-2", .3, "%", "2026-12-22", "기관", "전기비")))
+    s = dd.build(df)["한국", "CPI"]
+    assert s.last["값"] == 3 and s.sub_last["값"] == .3
+    assert dd.primary(df)["값"].tolist() == [3, 2]
+
+
+def test_blank_value_does_not_hide_the_published_one():
+    assert dd.clean(raw(cpi("한국", "2026-11", 2.7), cpi("한국", "2026-11", None, "2026-12-22")))["값"].tolist() == [2.7]
+
+
+def test_empty_sheet():
+    df = dd.clean(raw().astype("float64"), today=TODAY)
+    assert df.empty and dd.build(df) == {} and dd.releases(dd.parse(raw(), TODAY), TODAY)[1] == 0

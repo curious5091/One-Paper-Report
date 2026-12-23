@@ -73,6 +73,9 @@ try:
         df, recent, missing = load_database()
         other = other_basis()
     book = dd.build(df, other)
+    if not book:
+        st.info("시트에서 읽을 수 있는 값이 없습니다.")
+        st.stop()
     state = views.read_state(st.query_params.to_dict(), book)
     # 운영 주소가 아닌 곳(시험용 앱)에서는 제목 옆에 표시한다
     is_test_app = bool(st.context.url) and "oper-ibkeri.streamlit.app" not in st.context.url

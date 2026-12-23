@@ -1,4 +1,5 @@
 """인쇄용 리포트(A4 세로 3쪽)의 HTML."""
+import html as html_lib
 from collections import defaultdict
 
 import pandas as pd
@@ -11,30 +12,34 @@ QR_CODE_URL = "https://raw.githubusercontent.com/curious5091/One-Paper-Report/ma
 
 
 def _other_basis(book, value_map, meta):
-    """({(국가, 지표): {시점: 값}}, {(국가, 지표): 이름}). 시트 원래 기준과 다른 쪽만 담는다."""
-    values, labels = {}, {}
+    """{(국가, 지표): [(기준, {시점: 값})]}. 시트 원래 기준과 다른 쪽만 담는다."""
+    out = {}
     for key in value_map:
         s = book.get(key)
         if s is None or key[1] == 'GDP(연간)':
             continue
         for frame, basis in ((s.main, s.basis), (s.sub, s.sub_basis)):
-            if frame is None or not basis or basis == meta[key][1] or (s.converted and basis != dd.YOY):
+            if frame is None or not basis or basis == meta[key][1]:
                 continue
-            values[key] = {t: dd.fmt(key[1], v) for t, v in zip(frame['기준시점_text'], frame['값'])}
-            labels[key] = f"%, {basis}{' 환산' if s.converted else ''}"
-    return values, labels
+            values = {t: dd.fmt(key[1], v) for t, v in zip(frame['기준시점_text'], frame['값'])}
+            out.setdefault(key, []).append((basis + (' 환산' if s.converted else ''), values))
+    return out
 
 
-def _gdp_rows(country, value_map, meta, other_map, other_label):
+def _esc(value):
+    return html_lib.escape('' if pd.isna(value) else str(value))
+
+
+def _gdp_rows(country, value_map, meta, others):
     """GDP 표의 행. [(기준, 연간 값, 분기 값)] 전동비 행이 먼저 온다."""
     key_y, key_q = (country, 'GDP(연간)'), (country, 'GDP(분기)')
     rows = {}
     if key_y in value_map:
-        rows.setdefault(meta[key_y][1] or dd.YOY, [{}, {}])[0] = value_map[key_y]
+        rows.setdefault(dd.growth_kind(meta[key_y][1]) or dd.YOY, [{}, {}])[0] = value_map[key_y]
     if key_q in value_map:
-        rows.setdefault(meta[key_q][1] or dd.YOY, [{}, {}])[1] = value_map[key_q]
-    if key_q in other_map:
-        rows.setdefault(other_label[key_q].split(', ')[1], [{}, {}])[1] = other_map[key_q]
+        rows.setdefault(dd.growth_kind(meta[key_q][1]) or dd.YOY, [{}, {}])[1] = value_map[key_q]
+    for basis, values in others.get(key_q, []):
+        rows.setdefault(basis, [{}, {}])[1] = values
     return [(b, *v) for b, v in sorted(rows.items(), key=lambda r: r[0] != dd.YOY)]
 
 
@@ -42,6 +47,7 @@ def build(df, book, now):
     """df는 정리한 시트 자료, book은 dd.build의 결과, now는 표시할 기준일시."""
     country_order = dd.COUNTRY_ORDER
     indicator_sort_dict = {ind: i for i, ind in enumerate(dd.INDICATOR_ORDER)}
+    df = dd.primary(df)
     value_map = defaultdict(dict)
     meta = {}
 
@@ -59,7 +65,7 @@ def build(df, book, now):
             value_map[key][row['기준시점_text']] = f_val
 
     # 같은 지표의 다른 기준(대부분 전기비, 미국은 전동비)을 원래 행 바로 아래에 붙인다
-    other_map, other_label = _other_basis(book, value_map, meta)
+    others = _other_basis(book, value_map, meta)
 
     omit_base = {'기준금리'}
     all_found_countries = df['국가'].unique()
@@ -131,7 +137,7 @@ def build(df, book, now):
 
         # [간격 조정] 박스 자체의 상하 패딩을 12px에서 5px로 줄여 내부 공백을 타이트하게 조절
         html += f'<div style="background-color:{bg_color}; padding: 5px 12px; margin-bottom:24px; border:1px solid #ddd; page-break-inside: avoid;">'
-        html += f'<h3>{country}</h3>'
+        html += f'<h3>{_esc(country)}</h3>'
 
         key_y, key_q = (country, 'GDP(연간)'), (country, 'GDP(분기)')
         show_y = key_y in country_keys
@@ -141,10 +147,10 @@ def build(df, book, now):
             p_y = sorted(value_map[key_y].keys(), reverse=True)[:4][::-1] if show_y else []
             p_q = sorted(value_map[key_q].keys(), reverse=True)[:8][::-1] if show_q else []
             html += '<table><tr><th style="width:110px;" rowspan="2">기준</th>'
-            if p_y: html += f'<th colspan="{len(p_y)}"><b>GDP(연간)</b> ({meta[key_y][0]})</th>'
-            if p_q: html += f'<th colspan="{len(p_q)}"><b>GDP(분기)</b> ({meta[key_q][0]})</th>'
+            if p_y: html += f'<th colspan="{len(p_y)}"><b>GDP(연간)</b> ({_esc(meta[key_y][0])})</th>'
+            if p_q: html += f'<th colspan="{len(p_q)}"><b>GDP(분기)</b> ({_esc(meta[key_q][0])})</th>'
             html += '</tr><tr>' + ''.join(f'<th style="white-space: nowrap;">{p}</th>' for p in p_y + p_q) + '</tr>'
-            for basis, y_values, q_values in _gdp_rows(country, value_map, meta, other_map, other_label):
+            for basis, y_values, q_values in _gdp_rows(country, value_map, meta, others):
                 html += f'<tr><td style="text-align:left; padding-left:5px;"><b>{basis}</b></td>'
                 html += ''.join(f'<td>{y_values.get(p, "")}</td>' for p in p_y)
                 html += ''.join(f'<td>{q_values.get(p, "")}</td>' for p in p_q)
@@ -154,21 +160,20 @@ def build(df, book, now):
         other_keys = [k for k in country_keys if k[1] not in ['GDP(연간)', 'GDP(분기)']]
         if other_keys:
             all_p = sorted({p for k in other_keys for p in value_map[k]}, reverse=True)[:12][::-1]
-            others = {k: other_map[k] for k in other_keys if k in other_map}
             html += '<table><tr><th style="width:110px;">지표명</th>' + ''.join(f'<th style="white-space: nowrap;">{p}</th>' for p in all_p) + '</tr>'
             for k in sorted(other_keys, key=lambda x: indicator_sort_dict.get(x[1], 99)):
                 unit, base, _ = meta[k]
-                b_text = f", {base}" if k[1] not in omit_base and not pd.isna(base) and base != '-' else ""
-                html += f'<tr><td style="text-align:left; padding-left:5px;"><b>{k[1]}</b> <span style="font-size:7pt;">({unit}{b_text})</span></td>'
+                b_text = f", {_esc(base)}" if k[1] not in omit_base and not pd.isna(base) and base != '-' else ""
+                html += f'<tr><td style="text-align:left; padding-left:5px;"><b>{_esc(k[1])}</b> <span style="font-size:7pt;">({_esc(unit)}{b_text})</span></td>'
                 html += ''.join(f'<td>{value_map[k].get(p, "")}</td>' for p in all_p)
                 html += '</tr>'
-                if k in others:
-                    html += f'<tr><td style="text-align:left; padding-left:16px;"><span style="font-size:7pt;">{other_label[k]}</span></td>'
-                    html += ''.join(f'<td>{others[k].get(p, "")}</td>' for p in all_p)
+                for basis, values in others.get(k, []):
+                    html += f'<tr><td style="text-align:left; padding-left:16px;"><span style="font-size:7pt;">%, {basis}</span></td>'
+                    html += ''.join(f'<td>{values.get(p, "")}</td>' for p in all_p)
                     html += '</tr>'
             html += '</table>'
         html += '</div>'
 
-    html += '<div style="font-size:7.5pt; color:#444;">들여 쓴 행은 같은 지표의 다른 기준입니다. 한국은행 ECOS와 Eurostat에서 자동수집하며, 미국 수출·수입은 금액을 전동비로 환산했습니다.</div>'
+    html += '<div style="font-size:7.5pt; color:#444;">들여 쓴 행은 같은 지표의 다른 기준입니다. 한국은행 ECOS와 Eurostat에서 자동수집하며, 미국 수출·수입은 금액을 증가율로 환산했습니다.</div>'
     html += '</body></html>'
     return html
