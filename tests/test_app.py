@@ -71,7 +71,7 @@ def test_first_screen_lists_recent_releases_and_summary(run):
     assert [s.value for s in at.subheader] == ["최근 발표", "주요 지표 요약"]
     body = page(at)
     assert "&lt;b&gt;BEA&lt;/b&gt;" in body and "<b>BEA</b>" not in body
-    assert any("발표일이 시트에 비어 있는 3건" in c.value for c in at.caption)
+    assert any("잘못 적힌 3건" in c.value for c in at.caption)
 
 
 def test_country_switch_keeps_working_when_indicator_is_absent(run):
@@ -102,6 +102,28 @@ def test_compare_without_country_shows_guide(run):
     at.multiselect(key="countries_CPI (%, 전동비)").set_value([]).run()
     assert not at.exception
     assert any("국가를 하나 이상" in i.value for i in at.info)
+
+
+def test_compare_survives_country_without_data_in_period(run):
+    global database
+    original = database
+    rows = [("베트남", "기준금리", "수시", "2025-4", 4.5, "%", None, "SBV", "-"),
+            ("한국 ", "CPI", "매월", "2026-12", 2.2, "%", "2026-12-20", "통계청", None),
+            ("한국", "CPI", "매월", "2062-12", 9.9, "%", "2026-12-20", "통계청", "전동비"),
+            (None, "CPI", "매월", "2026-11", 1, "%", None, None, "전동비"),
+            ("대만", "근원CPI", "매월", "2026-11", 1, "%", "2026-12-20", "DGBAS", "전동비")]
+    database = lambda: pd.concat([original(), pd.DataFrame(rows, columns=COLS)])
+    try:
+        at = click(run(qoq()), "view_dashboard")
+        assert any("빠진 값: 한국 2026-12" in c.value for c in at.caption)
+        assert at.selectbox(key="country").options.count("한국") == 1
+        at.selectbox(key="group").set_value("기준금리 (%)").run()
+        at.multiselect(key="countries_기준금리 (%)").set_value(["한국", "베트남"]).run()
+        at.button_group(key="compare_period").set_value("최근 1년").run()
+        assert not at.exception, at.exception
+        assert any("베트남: 이 기간에 값이 없습니다" in c.value for c in at.caption)
+    finally:
+        database = original
 
 
 def test_report_still_renders(run):

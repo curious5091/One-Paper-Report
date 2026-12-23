@@ -23,7 +23,7 @@ QR_CODE_URL = "https://raw.githubusercontent.com/curious5091/One-Paper-Report/ma
 
 # 운영 주소가 아닌 곳(시험용 앱)에서는 제목 옆에 표시한다
 is_test_app = bool(st.context.url) and 'oper-ibkeri.streamlit.app' not in st.context.url
-test_badge = "<span style='font-size:11pt; background:#fff3cd; color:#664d03; border-radius:6px; padding:3px 10px; margin-left:12px; vertical-align:middle;'>시험용</span>" if is_test_app else ""
+test_badge = "<span style='font-size:11pt; background:#fff3cd; color:#664d03; border-radius:6px; padding:3px 10px; margin-left:12px; vertical-align:middle; white-space:nowrap;'>시험용</span>" if is_test_app else ""
 
 # [메인 페이지] 화면 표시용 헤더
 st.markdown(f"""
@@ -52,15 +52,22 @@ SHEET_ID = "1OSzr7Kb0CrfFSXaD60BLoPknJDo28kC1B_L6CgxxMOw"
 @st.cache_data(ttl=600, show_spinner=False)
 def get_clean_data():
     worksheet = gc.open_by_key(SHEET_ID).worksheet("Database")
-    return dd.clean(get_as_dataframe(worksheet))
+    return dd.clean(get_as_dataframe(worksheet), today=datetime.now(timezone('Asia/Seoul')).date())
 
 
 @st.cache_data(ttl=600, show_spinner=False)
+def load_qoq_data():
+    worksheet = gc.open_by_key(SHEET_ID).worksheet("자동수집_전기비")
+    return dd.clean(get_as_dataframe(worksheet), tie='last')
+
+
 def get_qoq_data():
-    """자동수집된 전기비 자료. 읽지 못하면 None을 돌려주고 전기비 선택만 숨긴다."""
+    """자동수집된 전기비 자료. 읽지 못하면 None을 돌려주고 전기비 선택만 숨긴다.
+
+    실패는 캐시하지 않으므로 다음 조회에서 다시 읽는다.
+    """
     try:
-        worksheet = gc.open_by_key(SHEET_ID).worksheet("자동수집_전기비")
-        return dd.clean(get_as_dataframe(worksheet), tie='last')
+        return load_qoq_data()
     except Exception as e:
         print(f"자동수집_전기비 탭을 읽지 못했습니다: {type(e).__name__}")
         return None
@@ -154,7 +161,7 @@ if st.session_state.view_mode:
                     with st.expander(f"최근 30일 모두 보기 ({len(month)}건)"):
                         st.html(recent_table(month))
                 if missing:
-                    st.caption(f"최신 값의 발표일이 시트에 비어 있는 {missing}건은 이 목록에 나오지 않습니다.")
+                    st.caption(f"최신 값의 발표일이 비었거나 잘못 적힌 {missing}건은 이 목록에 나오지 않습니다.")
 
                 st.subheader("주요 지표 요약")
                 table, notes = summary_table(dd.summary(df), dd.in_order(df['국가'], country_order), today)
@@ -316,8 +323,8 @@ if st.session_state.view_mode:
                         with cols[i % 2]:
                             st.markdown(f"**{ind}** ({dd.unit_label(last['단위'], last['기준점'], ind)})　"
                                         f"최신 **{dd.fmt(ind, last['값'])}** ({last['기준시점_text']}, {last['출처']})")
-                            st.vega_lite_chart(dd.timeline(ind_df)[['기준시점_text', '값', '그림값']],
-                                               dd.line_spec(ind == '기준금리'), width='stretch', key=f'chart_{ind}')
+                            line = dd.timeline(ind_df)[['기준시점_text', '값', '그림값']]
+                            st.vega_lite_chart(line, dd.line_spec(ind == '기준금리', line['기준시점_text']), width='stretch', key=f'chart_{ind}')
 
                 with compare:
                     groups = dd.compare_groups(df, qoq)
@@ -341,7 +348,13 @@ if st.session_state.view_mode:
                         lines = pd.concat([dd.timeline(picked[picked['국가'] == c]) for c in countries])
                         lines = lines.sort_values('기준시점', kind='stable')
                         st.vega_lite_chart(lines[['국가', '기준시점_text', '값', '그림값']],
-                                           dd.compare_spec(countries, ind == '기준금리'), width='stretch', key='compare_chart')
+                                           dd.compare_spec(countries, ind == '기준금리', lines['기준시점_text'].unique()), width='stretch', key='compare_chart')
+                        absent = [c for c in countries if c not in set(picked['국가'])]
+                        if absent:
+                            st.caption(f"{', '.join(absent)}: 이 기간에 값이 없습니다.")
+                        blank = dd.unlabeled(df, ind, countries)
+                        if blank:
+                            st.caption(f"시트에 단위나 기준점이 비어 있어 빠진 값: {', '.join(blank[-5:])}")
                         if ind == '실업률':
                             st.caption('기준 표기: ' + ', '.join(
                                 f"{c} {b if pd.notna(b) and b != '-' else '표기 없음'}"
@@ -350,9 +363,11 @@ if st.session_state.view_mode:
                                 and c in set(qoq.loc[qoq['지표'] == ind, '국가'])]
                         if auto:
                             st.caption(f"{', '.join(auto)}: 자동수집 자료이며 최근 1~2년치만 있습니다.")
-                        table = lines.pivot_table(index='기준시점_text', columns='국가', values='값', sort=False)[countries]
-                        table = table.sort_index(ascending=False).rename_axis('기준시점')
-                        st.dataframe(table.style.format(lambda v: dd.fmt(ind, v)), width='stretch', height=320)
+                        table = lines.dropna(subset='값').pivot(index='기준시점_text', columns='국가', values='값')
+                        table = table.reindex(index=sorted(lines['기준시점_text'].unique(), reverse=True), columns=countries)
+                        table = table.map(lambda v: '' if pd.isna(v) else dd.fmt(ind, v)).rename_axis('기준시점')
+                        st.dataframe(table, width='stretch', height=320,
+                                     column_config={c: st.column_config.TextColumn(alignment='right') for c in countries})
 
         except Exception as e:
             st.error("데이터 처리 중 오류 발생")
