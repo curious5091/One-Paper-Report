@@ -1,4 +1,6 @@
 """조회 앱의 데이터 가공과 그래프 정의. Streamlit이나 구글 시트에 의존하지 않는다."""
+from dataclasses import dataclass
+
 import pandas as pd
 
 COUNTRY_ORDER = ['한국', '미국', '중국', '일본', '유로존', '베트남', '인도', '인도네시아', '폴란드']
@@ -6,16 +8,12 @@ INDICATOR_ORDER = [
     'GDP(연간)', 'GDP(분기)', '기준금리', '실업률', 'PCE', 'CPI', 'PPI',
     '무역수지', '수출', '수입', '소매판매', '산업생산', '건설투자', '설비투자', '부동산투자', '실질임금'
 ]
-SUMMARY_INDICATORS = ['GDP(분기)', '기준금리', 'CPI', '실업률']
 
 # 나라별 고정 색. 한국은 먹색, 나머지는 색각 이상 구분 검사를 통과한 순서
 COUNTRY_COLORS = {
     '한국': '#222222', '미국': '#257de0', '중국': '#f47230', '일본': '#00b894', '유로존': '#f2a600',
     '베트남': '#ee7fac', '인도': '#008a17', '인도네시아': '#6a4ce2', '폴란드': '#ec4647',
 }
-
-# 기준점 표기가 달라도 함께 비교할 수 있는 지표
-BASIS_FREE = ('기준금리', '실업률')
 
 
 def in_order(items, order):
@@ -34,10 +32,9 @@ def format_period(date, indicator, freq):
     return date.strftime('%Y-%m')
 
 
-def clean(raw, tie='first', today=None):
-    """시트 원본을 정리한다. 같은 국가·지표·시점은 발표일이 가장 늦은 값만 남긴다.
+def parse(raw, today=None):
+    """시트 원본의 글자와 날짜를 정리한다. 수정 발표가 겹친 행도 모두 남긴다.
 
-    발표일까지 같으면 tie='first'는 위쪽 행, 'last'는 아래쪽 행을 쓴다.
     today를 주면 기준시점이 1년 넘게 미래인 행(연도 오타)도 뺀다.
     """
     df = raw.dropna(how='all').copy()
@@ -54,20 +51,28 @@ def clean(raw, tie='first', today=None):
         df = df[df['기준시점'] <= pd.Timestamp(today) + pd.DateOffset(years=1)]
     df['기준시점_text'] = [format_period(*r) for r in zip(df['기준시점'], df['지표'], df['빈도'])]
 
+    # 일본의 '단칸' 지표 제외
+    return df[~((df['국가'] == '일본') & df['지표'].str.contains('단칸', na=False))]
+
+
+def clean(raw, tie='first', today=None):
+    """같은 국가·지표·시점은 발표일이 가장 늦은 값만 남긴다.
+
+    발표일까지 같으면 tie='first'는 위쪽 행, 'last'는 아래쪽 행을 쓴다.
+    """
+    df = parse(raw, today)
     df['_행'] = range(len(df))
     df = df.sort_values(['국가', '지표', '기준시점', '발표일', '_행'],
                         ascending=[True, True, False, False, tie == 'first'])
     df = df.drop_duplicates(subset=['국가', '지표', '기준시점_text'], keep='first')
-    df = df[df['값'].notna()].drop(columns='_행')
-
-    # 일본의 '단칸' 지표 제외
-    return df[~((df['국가'] == '일본') & df['지표'].str.contains('단칸', na=False))]
+    return df[df['값'].notna()].drop(columns='_행')
 
 
 def fmt(indicator, value):
     if pd.isna(value):
         return '–'
-    return f"{value:,.2f}" if indicator == '기준금리' else f"{value:,.1f}"
+    text = f"{value:,.2f}" if indicator == '기준금리' else f"{value:,.1f}"
+    return text[1:] if text.startswith('-') and not text.strip('-0.,') else text  # '-0.0' 방지
 
 
 def unit_label(unit, basis, indicator=''):
@@ -78,31 +83,16 @@ def unit_label(unit, basis, indicator=''):
     return f"{unit}, {basis}"
 
 
-def latest(df):
-    """국가·지표별 가장 최근 시점의 행. 바로 앞 값이 이전치, 그 시점이 이전시점."""
-    df = df.sort_values('기준시점')
-    g = df.groupby(['국가', '지표'])
-    df = df.assign(이전치=g['값'].shift(), 이전시점=g['기준시점_text'].shift())
-    return df.groupby(['국가', '지표']).tail(1)
+def step_months(indicator):
+    return {'GDP(연간)': 12, 'GDP(분기)': 3}.get(indicator, 1)
 
 
-def recent(df, today):
-    """발표일이 늦은 순의 최신 값 목록과, 발표일이 비었거나 읽을 수 없거나 미래여서 빠진 건수."""
-    rows = latest(df)
-    total = len(rows)
-    rows = rows[rows['발표일'] <= pd.Timestamp(today)]
-    missing = total - len(rows)
-    countries = {c: i for i, c in enumerate(in_order(rows['국가'], COUNTRY_ORDER))}
-    indicators = {c: i for i, c in enumerate(in_order(rows['지표'], INDICATOR_ORDER))}
-    rows = rows.assign(_c=rows['국가'].map(countries), _i=rows['지표'].map(indicators))
-    rows = rows.sort_values(['발표일', '_c', '_i'], ascending=[False, True, True])
-    return rows.drop(columns=['_c', '_i']), missing
-
-
-def summary(df):
-    """{(국가, 지표): 최신 행} — 요약표에 넣는 지표만."""
-    rows = latest(df[df['지표'].isin(SUMMARY_INDICATORS)])
-    return {(r['국가'], r['지표']): r for r in rows.to_dict('records')}
+def align(df, indicator):
+    """같은 분기·연도를 다른 달로 적은 행이 섞여도 한 시점에 놓이도록 끝 달로 맞춘다."""
+    months = step_months(indicator)
+    if months == 1:
+        return df
+    return df.assign(기준시점=[d.replace(month=-(-d.month // months) * months) for d in df['기준시점']])
 
 
 def timeline(df):
@@ -115,10 +105,8 @@ def timeline(df):
         return df.assign(그림값=df['값'])
     df = df.sort_values('기준시점')
     ind, freq, country = df['지표'].iloc[0], df['빈도'].iloc[-1], df['국가'].iloc[0]
-    months = 12 if ind == 'GDP(연간)' else 3 if ind == 'GDP(분기)' else 1
-    if months > 1:  # 같은 분기·연도를 다른 달로 적은 행이 섞여도 한 칸에 놓이도록 끝 달로 맞춘다
-        ends = [d.replace(month=-(-d.month // months) * months) for d in df['기준시점']]
-        df = df.assign(기준시점=ends)
+    months = step_months(ind)
+    df = align(df, ind)
     first, last = df['기준시점'].iloc[0], df['기준시점'].iloc[-1]
     index = pd.date_range(first, last, freq=pd.DateOffset(months=months)).union(df['기준시점'])
     out = df.set_index('기준시점')[['값']].reindex(index).rename_axis('기준시점').reset_index()
@@ -135,83 +123,174 @@ def last_years(df, years):
     return df[df['기준시점'] > df['기준시점'].max() - pd.DateOffset(years=years)]
 
 
-def compare_groups(df, qoq=None):
-    """서로 비교할 수 있는 자료끼리 묶는다. 이름은 '산업생산 (%, 전기비)' 형태."""
-    if qoq is not None and not qoq.empty:
-        df = pd.concat([df, qoq])
-    basis = df['기준점'].where(~df['지표'].isin(BASIS_FREE))
-    names = [f"{i} ({unit_label(u, b, i)})" for i, u, b in zip(df['지표'], df['단위'], basis)]
-    groups = {n: g for n, g in df.assign(_이름=names).groupby('_이름')}
-    rank = {i: n for n, i in enumerate(in_order(df['지표'], INDICATOR_ORDER))}
-    order = sorted(groups, key=lambda n: (rank[groups[n]['지표'].iloc[0]], -groups[n]['국가'].nunique(), n))
-    # 시트에 이미 있는 값이 자동수집 값보다 우선한다
-    return {n: groups[n].drop(columns='_이름').drop_duplicates(['국가', '기준시점_text']) for n in order}
+# --- 전동비와 전기비를 묶은 계열 ---
+YOY, QOQ, ANNUALIZED = '전동비', '전기비', '전기비연율'
 
 
-def unlabeled(df, indicator, countries):
-    """단위나 기준점이 비어 비교 묶음에 들어가지 못한 값. ['한국 2026-12', ...]"""
-    rows = df[(df['지표'] == indicator) & df['국가'].isin(countries)].sort_values('기준시점')
-    blank = rows['단위'].isna() | (rows['기준점'].isna() & (indicator not in BASIS_FREE))
-    return [f"{c} {t}" for c, t in zip(rows.loc[blank, '국가'], rows.loc[blank, '기준시점_text'])]
+@dataclass
+class Series:
+    """한 국가·한 지표. main은 큰 값으로 보여줄 자료, sub는 같은 지표의 다른 기준(없으면 None)."""
+    country: str
+    indicator: str
+    main: pd.DataFrame
+    basis: str          # main의 기준. 기준금리·실업률처럼 증감률이 아니면 ''
+    unit: str
+    sub: pd.DataFrame = None
+    sub_basis: str = ''
+    converted: bool = False   # 금액을 증가율로 환산한 자료인지
+
+    @property
+    def key(self):
+        return f"{self.country}|{self.indicator}"
+
+    @property
+    def last(self):
+        return self.main.iloc[-1]
+
+    @property
+    def prev(self):
+        return self.main.iloc[-2] if len(self.main) > 1 else None
+
+    @property
+    def sub_last(self):
+        return self.sub.iloc[-1] if self.sub is not None else None
+
+    @property
+    def yoy(self):
+        return self.main if self.basis == YOY else None
+
+    @property
+    def qoq(self):
+        return self.sub if self.sub is not None else self.main if self.basis in (QOQ, ANNUALIZED) else None
+
+    @property
+    def qoq_basis(self):
+        return self.sub_basis or (self.basis if self.basis != YOY else '')
 
 
-def _x_axis(periods):
-    # 순서를 직접 지정하지 않으면, 기간을 바꿀 때 브라우저가 이전 축 뒤에 새 시점을 덧붙인다
-    return {'field': '기준시점_text', 'type': 'ordinal', 'title': None, 'sort': None,
-            'scale': {'domain': list(periods)},
-            'axis': {'labelAngle': 0, 'labelOverlap': 'greedy', 'labelSeparation': 8}}
+def _common(values):
+    """가장 많이 쓰인 표기. 모두 비었으면 ''."""
+    values = values.dropna()
+    return values.mode().iloc[0] if len(values) else ''
 
 
-def _line_mark(step):
-    mark = {'type': 'line', 'strokeWidth': 2, 'invalid': 'break-paths-filter-domains'}
-    return {**mark, 'interpolate': 'step-after'} if step else mark
+def _growth(level, months):
+    """금액을 months개월 전과 비교한 증가율(%)로 바꾼다. 비교할 달이 없으면 뺀다."""
+    amount = level.set_index('기준시점')['값']
+    before = level['기준시점'].map(lambda d: amount.get(d - pd.DateOffset(months=months)))
+    out = level.assign(값=(level['값'] / pd.to_numeric(before) - 1) * 100, 단위='%')
+    return out[out['값'].notna()]
 
 
-def _y_axis(step):
-    return {'field': '그림값', 'type': 'quantitative', 'title': None,
-            'axis': {'format': '.2f' if step else ',.1f'}, 'scale': {'zero': False, 'padding': 16}}
+def build(df, extra=None):
+    """{(국가, 지표): Series}. extra는 자동수집된 '다른 기준' 자료로, 시트에 있는 값이 우선한다."""
+    frames = [df] + ([extra] if extra is not None and not extra.empty else [])
+    parts = {}
+    for frame in frames:
+        for (c, i), g in frame.sort_values('기준시점').groupby(['국가', '지표']):
+            g = align(g, i).sort_values('기준시점', kind='stable')
+            basis = _common(g['기준점'])
+            kind = basis if basis in (YOY, QOQ, ANNUALIZED) else ''
+            if (c, i) == ('미국', '수출') or (c, i) == ('미국', '수입'):
+                # 2023-01~2024-09는 증가율이 '억USD'로 적혀 있다. 고쳐지면 저절로 포함된다.
+                level = g[g['값'].abs() >= 200]
+                parts.setdefault((c, i), {}).setdefault(YOY, _growth(level, 12))
+                parts[(c, i)].setdefault(QOQ, _growth(level, 1))
+                parts[(c, i)]['환산'] = True
+                continue
+            parts.setdefault((c, i), {}).setdefault(kind, g)
+    out = {}
+    for (c, i), p in parts.items():
+        kinds = [k for k in (YOY, '', ANNUALIZED, QOQ) if k in p and not p[k].empty]
+        if not kinds:
+            continue
+        main = p[kinds[0]]
+        sub = next((k for k in kinds[1:] if k), None)
+        out[(c, i)] = Series(c, i, main, kinds[0], _common(main['단위']) or '단위 미입력',
+                             p[sub] if sub else None, sub or '', bool(p.get('환산')))
+    return out
 
 
-def line_spec(step, periods):
-    """한 계열 그래프. step이면 계단형(기준금리), periods는 가로축 시점의 순서."""
-    color = {'value': COUNTRY_COLORS['미국']}
-    x, y = _x_axis(periods), _y_axis(step)
-    point = {**y, 'field': '값'}
-    return {
-        'height': 260,
-        'layer': [
-            {'mark': _line_mark(step), 'encoding': {'x': x, 'y': y, 'color': color}},
-            {'transform': [{'filter': 'isValid(datum["값"])'}],
-             'mark': {'type': 'point', 'filled': True, 'size': 40, 'opacity': 1},
-             'encoding': {'x': x, 'y': point, 'color': color,
-                          'tooltip': [{'field': '기준시점_text', 'title': '기준시점'},
-                                      {'field': '값', 'type': 'quantitative', 'format': ',.2f' if step else ',.1f'}]}},
-        ],
-    }
+def is_late(series, book):
+    """같은 지표의 가장 최근 시점보다 두 시점 이상 늦은 자료인지."""
+    newest = max(s.last['기준시점'] for s in book.values() if s.indicator == series.indicator)
+    gap = (newest.year - series.last['기준시점'].year) * 12 + newest.month - series.last['기준시점'].month
+    return gap >= 2 * step_months(series.indicator)
 
 
-def compare_spec(countries, step, periods):
-    """여러 나라를 겹친 그래프. 마우스를 올리면 그 시점의 모든 나라 값을 함께 보여준다."""
-    x, y = _x_axis(periods), _y_axis(step)
-    color = {'field': '국가', 'type': 'nominal', 'title': None,
-             'scale': {'domain': countries, 'range': [COUNTRY_COLORS.get(c, '#666666') for c in countries]},
-             'legend': {'orient': 'top', 'labelFontSize': 13, 'symbolStrokeWidth': 3}}
-    fmt_ = ',.2f' if step else ',.1f'
-    return {
-        'height': 380,
-        'layer': [
-            {'mark': _line_mark(step), 'encoding': {'x': x, 'y': y, 'color': color}},
-            {'transform': [{'filter': 'isValid(datum["값"])'}],
-             'mark': {'type': 'point', 'filled': True, 'size': 36, 'opacity': 1},
-             'encoding': {'x': x, 'y': {**y, 'field': '값'}, 'color': color}},
-            {'transform': [{'filter': 'isValid(datum["값"])'},
-                           {'pivot': '국가', 'value': '값', 'groupby': ['기준시점_text']}],
-             'params': [{'name': 'hover', 'select': {'type': 'point', 'on': 'pointerover', 'nearest': True,
-                                                     'fields': ['기준시점_text'], 'clear': 'pointerout'}}],
-             'mark': {'type': 'rule', 'color': '#888888', 'strokeWidth': 1},
-             'encoding': {'x': x,
-                          'opacity': {'condition': {'param': 'hover', 'empty': False, 'value': 0.6}, 'value': 0},
-                          'tooltip': [{'field': '기준시점_text', 'title': '기준시점'}] +
-                                     [{'field': c, 'type': 'quantitative', 'format': fmt_} for c in countries]}},
-        ],
-    }
+def position(series):
+    """최근 3년 최저(0)와 최고(1) 사이에서 지금 값의 위치. 값이 8개보다 적으면 None."""
+    v = last_years(series.main, 3)['값']
+    if len(v) < 8 or v.max() == v.min():
+        return None
+    return float((v.iloc[-1] - v.min()) / (v.max() - v.min()))
+
+
+def year_ago(series):
+    day = series.last['기준시점'] - pd.DateOffset(years=1)
+    row = series.main[series.main['기준시점'] == day]
+    return row.iloc[0] if len(row) else None
+
+
+def at_period(frame, text):
+    """그 시점의 값. 없으면 None."""
+    if frame is None:
+        return None
+    row = frame.loc[frame['기준시점_text'] == text, '값']
+    return row.iloc[0] if len(row) else None
+
+
+def releases(history, today):
+    """최근 1년의 발표 한 건(국가·지표·발표일)마다 한 줄과, 최신 값의 발표일이 없거나 잘못된 건수.
+
+    값은 그날 발표된 가장 최근 시점의 값이고, 직전 값은 그날까지 알려진 값이다.
+    """
+    rows, missing = [], 0
+    now = pd.Timestamp(today)
+    since = now - pd.DateOffset(years=1)
+    for (c, i), g in history[history['값'].notna()].groupby(['국가', '지표'], sort=False):
+        newest = g[g['기준시점'] == g['기준시점'].max()]
+        missing += not (newest['발표일'] <= now).any()
+        known = g.assign(_d=g['발표일'].where(g['발표일'] <= now, pd.Timestamp.min))
+        for day, now_out in g[(g['발표일'] <= now) & (g['발표일'] > since)].groupby('발표일'):
+            head = now_out.sort_values('기준시점', kind='stable').iloc[-1]
+            before = known[(known['기준시점'] < head['기준시점']) & (known['_d'] <= day)]
+            before = before.sort_values(['기준시점', '_d'], kind='stable')
+            last = before.iloc[-1] if len(before) else None
+            older = now_out[now_out['기준시점'] < head['기준시점']]['기준시점']
+            rows.append({'국가': c, '지표': i, '발표일': day, '값': head['값'], '기준시점': head['기준시점'],
+                         '기준시점_text': head['기준시점_text'], '단위': head['단위'], '기준점': head['기준점'],
+                         '출처': head['출처'], '이전치': last['값'] if last is not None else None,
+                         '이전시점': last['기준시점_text'] if last is not None else '',
+                         '수정': older.nunique()})
+    out = pd.DataFrame(rows, columns=['국가', '지표', '발표일', '값', '기준시점', '기준시점_text', '단위', '기준점',
+                                      '출처', '이전치', '이전시점', '수정'])
+    countries = {c: n for n, c in enumerate(in_order(out['국가'], COUNTRY_ORDER))}
+    indicators = {i: n for n, i in enumerate(in_order(out['지표'], INDICATOR_ORDER))}
+    out = out.assign(_c=out['국가'].map(countries), _i=out['지표'].map(indicators))
+    out = out.sort_values(['발표일', '_c', '_i'], ascending=[False, True, True])
+    return out.drop(columns=['_c', '_i']).reset_index(drop=True), missing
+
+
+def moves(items):
+    """직전 값보다 오른 나라, 내린 나라, 같은 나라."""
+    up, down, same = [], [], []
+    for s in items:
+        if s.prev is None:
+            continue
+        now, before = float(fmt(s.indicator, s.last['값']).replace(',', '')), float(fmt(s.indicator, s.prev['값']).replace(',', ''))
+        (up if now > before else down if now < before else same).append(s.country)
+    return up, down, same
+
+
+def real_rates(book):
+    """[(국가, 기준금리, 물가 상승률, 차이, 늦은 자료의 시점)] 차이가 큰 순."""
+    out = []
+    for c in in_order([c for c, _ in book], COUNTRY_ORDER):
+        rate, cpi = book.get((c, '기준금리')), book.get((c, 'CPI'))
+        if not rate or not cpi or cpi.basis != YOY:
+            continue
+        late = ', '.join(f"{n} {s.last['기준시점_text']}" for n, s in (('금리', rate), ('물가', cpi)) if is_late(s, book))
+        r, p = rate.last['값'], round(cpi.last['값'], 1)  # 화면에 보이는 물가로 뺀다
+        out.append((c, r, p, r - p, late))
+    return sorted(out, key=lambda t: -t[3])
