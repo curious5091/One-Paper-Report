@@ -46,7 +46,7 @@ def test_recent_order_missing_and_future_release():
                       cpi("중국", "2026-11", 4, None), cpi("미국", "2026-11", 5, "2027-12-10")))
     table, missing = dd.recent(df, TODAY)
     assert table["국가"].tolist() == ["일본", "한국", "유로존"]
-    assert missing == 1
+    assert missing == 2
 
 
 def test_recent_handles_empty():
@@ -83,6 +83,16 @@ def test_timeline_quarterly_and_annual_labels():
     assert dd.timeline(y)["기준시점_text"].tolist() == ["2023", "2024", "2025"]
 
 
+def test_timeline_mixed_quarter_months():
+    q = dd.clean(raw(*[("한국", "GDP(분기)", "분기", p, 1, "%", None, "한국은행", "전동비") for p in ("2026-7", "2026-12")]))
+    assert dd.timeline(q)["기준시점_text"].tolist() == ["2026 Q3", "2026 Q4"]
+
+
+def test_clean_drops_far_future_period_and_strips_names():
+    df = dd.clean(raw(cpi("한국 ", "2026-11", 1), cpi("한국", "2062-12", 1), cpi(None, "2026-11", 1)), today=TODAY)
+    assert df[["국가", "기준시점_text"]].values.tolist() == [["한국", "2026-11"]]
+
+
 def test_last_years():
     df = dd.clean(raw(*[cpi("한국", f"{y}-{m}", 1) for y in (2024, 2025, 2026) for m in range(1, 13)]))
     assert len(dd.last_years(df, 1)) == 12
@@ -113,10 +123,11 @@ def test_compare_groups_prefers_sheet_value_over_auto_collected():
 
 
 def test_specs():
-    step = dd.line_spec(True)
+    step = dd.line_spec(True, ["2026-10", "2026-11"])
+    assert step["layer"][0]["encoding"]["x"]["scale"]["domain"] == ["2026-10", "2026-11"]
     assert step["layer"][0]["mark"]["interpolate"] == "step-after"
-    assert "interpolate" not in dd.line_spec(False)["layer"][0]["mark"]
-    color = dd.compare_spec(["미국", "한국"], False)["layer"][0]["encoding"]["color"]["scale"]
+    assert "interpolate" not in dd.line_spec(False, [])["layer"][0]["mark"]
+    color = dd.compare_spec(["미국", "한국"], False, [])["layer"][0]["encoding"]["color"]["scale"]
     assert dict(zip(color["domain"], color["range"]))["한국"] == dd.COUNTRY_COLORS["한국"]
     assert len(set(dd.COUNTRY_COLORS.values())) == len(dd.COUNTRY_ORDER) == 9
 
