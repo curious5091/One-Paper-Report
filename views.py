@@ -101,8 +101,12 @@ def top(state, book, test_app):
             f'<datalist id="find-list">{options}</datalist></header>')
 
 
+# 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
+VERSION = '3.01'
+
+
 def footer(qr_url):
-    return (f'<footer><img src="{esc(qr_url)}" alt="모바일 실시간 봇 QR 코드"><p><b>모바일 실시간 봇</b><br>One Page Economic Report - IBK ERI (ver.3.0). '
+    return (f'<footer><img src="{esc(qr_url)}" alt="모바일 실시간 봇 QR 코드"><p><b>모바일 실시간 봇</b><br>One Page Economic Report - IBK ERI (ver.{VERSION}). '
             'Made by curious@ibk.co.kr with ChatGPT / Version up with Gemini, Claude</p></footer>')
 
 
