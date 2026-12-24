@@ -113,7 +113,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.13'
+VERSION = '3.14'
 
 
 def footer(qr_url):
