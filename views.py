@@ -111,7 +111,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.10'
+VERSION = '3.11'
 
 
 def footer(qr_url):
@@ -139,6 +139,12 @@ def bases(state):
         go(state, t, state.b == k, b=k).replace('<button ', f'<button data-all="{k}" ', 1) for k, t in BASES.items()) + '</span>'
 
 
+def _source(frames, attr=''):
+    """차트 제목 옆에 작게 적는 출처. 전동비와 전기비의 출처가 다르면 둘 다 적는다."""
+    names = ', '.join(dict.fromkeys(str(f.iloc[-1]['출처']) for f in frames if f is not None and pd.notna(f.iloc[-1]['출처'])))
+    return f'<span class="src" title="{esc(names)}"{attr}>{esc(names)}</span>'
+
+
 def _card(state, s, title, unit, size, note, others=(), main_range=None, bar_range=None, end=None):
     """격자 한 칸. 전체·전동비·전기비 차트를 모두 담아 두고 칸마다 골라 보인다."""
     draw = lambda show, r=None: charts.pair(s, state.years, *size, others, main_range, r, note, end, show)
@@ -147,12 +153,14 @@ def _card(state, s, title, unit, size, note, others=(), main_range=None, bar_ran
     sub = f'<div class="cardsub"{{}}><span>{esc(s.last["기준시점_text"])}</span>{second(s, False)}</div>'
     head = go(state, esc(title), cls='plain', view='board', cell=s.key)
     if not s.basis or s.indicator == 'GDP(연간)':
-        return f'<div class="card"><div class="cardhead">{head}{value.format("")}</div>{sub.format("")}<div class="picks"></div>{draw("", bar_range)}</div>'
+        return f'<div class="card"><div class="cardhead">{head}{_source([s.main])}{value.format("")}</div>{sub.format("")}<div class="picks"></div>{draw("", bar_range)}</div>'
     yoy, qoq = draw('yoy') if s.basis == dd.YOY else '', draw('qoq')
     now = state.b
     at = lambda *keys: f' data-pane="{" ".join(k or "all" for k in keys)}"' + ('' if now in keys else ' hidden')
     none = f'<div class="nodata" style="aspect-ratio: {size[0]} / {sum(size[1:]) + 84}"{{}}>{{}} 자료 없음</div>'
+    source = _source([s.main, s.sub])
     if s.sub is not None and s.basis == dd.YOY:  # 전기비만 볼 때는 큰 숫자도 전기비로 바꾼다
+        source = _source([s.main, s.sub], at('')) + _source([s.main], at('yoy')) + _source([s.sub], at('qoq'))
         when = '' if s.sub_last['기준시점_text'] == s.last['기준시점_text'] else f" <i>{short_period(s.last, s.sub_last)}</i>"
         value = value.format(at('', 'yoy')) + f'<span class="v"{at("qoq")}>{signed(s.indicator, s.sub_last["값"])}{small and "<small>%</small>"}</span>'
         sub = sub.format(at('', 'yoy')) + (f'<div class="cardsub"{at("qoq")}><span>{esc(s.sub_last["기준시점_text"])}</span>'
@@ -171,7 +179,7 @@ def _card(state, s, title, unit, size, note, others=(), main_range=None, bar_ran
     missing = {'yoy': not yoy, 'qoq': not qoq}
     tabs = ''.join(f'<button data-pick="{k or "all"}" class="{"on" if k == now else ""}" aria-pressed="{str(k == now).lower()}"'
                    f'{" disabled" if missing.get(k) else ""}>{t}</button>' for k, t in BASES.items())
-    return (f'<div class="card" data-card="{esc(s.key)}"><div class="cardhead">{head}{value}</div>{sub}'
+    return (f'<div class="card" data-card="{esc(s.key)}"><div class="cardhead">{head}{source}{value}</div>{sub}'
             f'<div class="picks" role="group" aria-label="{esc(title)} 차트">{tabs}</div>{panes}</div>')
 
 
