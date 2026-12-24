@@ -103,22 +103,26 @@ def go(state, label, on=False, cls='chip', **changes):
             f'{" aria-current=true" if on else ""}>{label}</button>')
 
 
+LOGO = 'https://raw.githubusercontent.com/curious5091/One-Paper-Report/main/app_icon.png'
+
+
 def top(state, book, test_app):
     menus = ''.join(go(state, m, state.view == k, 'menu', view=k) for k, m in MENUS.items())
     options = ''.join(f'<option value="{esc(c)} {esc(i)}">' for c, i in _ordered(book))
     badge = '<span class="badge">시험용</span>' if test_app else ''
-    return (f'<header><b class="brand">IBK ERI 경제지표{badge}</b><nav>{menus}</nav>'
+    return (f'<header><b class="brand"><span class="logo"><img src="{LOGO}" alt=""></span>IBK ERI OPER{badge}</b><nav>{menus}</nav>'
             f'<input id="find" list="find-list" placeholder="지표 찾기 (예: 한국 CPI)" aria-label="지표 찾기" autocomplete="off">'
             f'<datalist id="find-list">{options}</datalist></header>')
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.14'
+VERSION = '3.15'
 
 
-def footer(qr_url):
-    return (f'<footer><img src="{esc(qr_url)}" alt="모바일 실시간 봇 QR 코드"><p><b>모바일 실시간 봇</b><br>One Page Economic Report - IBK ERI (ver.{VERSION}). '
-            'Made by curious@ibk.co.kr with ChatGPT / Version up with Gemini, Claude</p></footer>')
+def footer(qr_url, read_at):
+    return (f'<footer><p>One Page Economic Report - IBK ERI (ver.{VERSION}). Made by curious@ibk.co.kr with ChatGPT / Version up with Gemini, Claude'
+            f'<small>시트에서 자료를 읽은 시각 {read_at:%m-%d %H:%M}</small></p>'
+            f'<div><img src="{esc(qr_url)}" alt="텔레그램 알림 구독 QR 코드"><b>텔레그램 알림 구독 QR</b></div></footer>')
 
 
 def _ordered(book):
