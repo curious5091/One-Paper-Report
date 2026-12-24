@@ -192,7 +192,7 @@ def test_gas_storage_appears_and_is_labeled_as_eu(run):
     assert "유로존이 아닌 EU 전체" in text and "이번 달은 최근 집계일 값" in text
     df = dd.clean(database())
     text = report.build(df, dd.build(df, gas("2026-12-24")), "")
-    assert "<b>천연가스 비축률</b>" in text and "%, EU)" in text and "<td>55.2</td>" in text
+    assert "<b>EU 천연가스 비축률</b>" in text and "<td>55.2</td>" in text
 
 
 def test_gas_storage_compares_with_last_year_only_after_the_month_ends():
@@ -203,4 +203,20 @@ def test_gas_storage_compares_with_last_year_only_after_the_month_ends():
 
 
 def test_single_country_headline():
-    assert views.headline(dd.GAS, [dd.build(gas("2026-12-24"))["유로존", dd.GAS]])[0] == "유로존 천연가스 비축률, 직전 값보다 내림"
+    assert views.headline(dd.GAS, [dd.build(gas("2026-12-24"))["유로존", dd.GAS]])[0] == "EU 천연가스 비축률, 직전 값보다 내림"
+
+
+def test_gas_storage_shows_change_from_last_year_beside_the_last_move(run):
+    diff = pd.DataFrame([("유로존", dd.GAS_YOY, "매월", "2026-12", -11.7, "%p", "2026-12-24", "GIE AGSI", "-")], columns=COLS)
+    extra = pd.concat([gas("2026-12-24"), dd.clean(diff)])
+    book = dd.build(dd.clean(database()), extra)
+    assert ("유로존", dd.GAS_YOY) not in book
+    text = views.second(book["유로존", dd.GAS])
+    assert "−9.3%p" in text and "−11.7%p" in text
+    assert "%p, 전년동월대비" in report.build(dd.clean(database()), book, "")
+    assert "전년동월대비(%p)" in views.rows_of([book["유로존", dd.GAS]], 3)[0]
+
+
+def test_menus_follow_the_fixed_order():
+    for names in (views.BOARD, *views.THEMES.values()):
+        assert names == dd.in_order(names, dd.INDICATOR_ORDER)

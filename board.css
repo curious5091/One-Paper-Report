@@ -34,7 +34,7 @@ aside {min-width: 0;}
 .cell .v {display: flex; justify-content: space-between; align-items: baseline; font-size: 18px; font-weight: 700; line-height: 1.25;}
 .cell em {font-style: normal; font-weight: 400; font-size: 11px; color: #44536a;}
 .q {display: block; font-size: 12px; color: #44536a; white-space: nowrap;} .q b {color: #14233b;} s {text-decoration: none;} .q i {font-style: normal;} .q.none {color: #75829a;}
-.cell .q {min-height: 17px;} .spark {display: block; max-width: 100%;}
+.rank .q .y {display: block;} .cell .q {min-height: 17px;} .spark {display: block; max-width: 100%;}
 .foot {font-size: 12px; margin-top: 8px;}
 .big {display: flex; gap: 28px; margin: 4px 0;} .big span {display: block; font-size: 13px; color: #55637a;} .big b {font-size: 36px; line-height: 1.15;} .big .sub b {font-size: 28px; line-height: 1.48;} .big small {margin-left: 3px;}
 .detail p {font-size: 13px;} .detail .title {margin-bottom: 4px; justify-content: space-between; flex-wrap: nowrap;} .detail h2 {font-size: 19px;} .detail .group {margin: 10px 0 12px;}
