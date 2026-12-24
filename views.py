@@ -14,16 +14,18 @@ from charts import signed
 MENUS = {'board': '상황판', 'week': '이번 주', 'theme': '주제별', 'country': '국가별', 'report': '인쇄용 리포트'}
 BASES = {'': '전체', 'yoy': '전동비', 'qoq': '전기비'}
 PERIODS = {'1': '1년', '3': '3년', '5': '5년', 'all': '전체'}
-BOARD = ['기준금리', 'CPI', 'GDP(분기)', '실업률', '산업생산', '소매판매', '수출']
+BOARD = ['GDP(분기)', '기준금리', 'CPI', '실업률', '수출', '소매판매', '산업생산']
 THEMES = {
-    '물가·금리': ['CPI', '기준금리', 'PPI', 'PCE', dd.GAS],
-    '성장': ['GDP(분기)', 'GDP(연간)', '산업생산', '소매판매', '건설투자', '설비투자', '부동산투자'],
+    '물가·금리': ['기준금리', 'PCE', 'CPI', 'PPI', dd.GAS],
+    '성장': ['GDP(연간)', 'GDP(분기)', '소매판매', '산업생산', '건설투자', '설비투자', '부동산투자'],
     '고용': ['실업률', '실질임금'],
-    '무역': ['수출', '수입', '무역수지'],
+    '무역': ['무역수지', '수출', '수입'],
 }
 NAMES = {'CPI': '소비자물가', 'PPI': '생산자물가', 'PCE': 'PCE 물가', 'GDP(분기)': '성장률(분기)', 'GDP(연간)': '성장률(연간)'}
 HEADLINES = {'CPI': '소비자물가 상승률', 'PPI': '생산자물가 상승률', 'PCE': 'PCE 물가 상승률',
              'GDP(분기)': '분기 성장률', 'GDP(연간)': '연간 성장률', '기준금리': '기준금리', '실업률': '실업률', '무역수지': '무역수지'}
+FIRST = {'물가·금리': 'CPI', '성장': 'GDP(분기)', '무역': '수출'}  # 주제를 눌렀을 때 먼저 보일 지표
+LATE = '회색 막대는 최종 데이터가 타 국가 대비 3개월 이상 늦은 것을 의미.<br>국가명 하단에 해당 기준 시점 표기.'
 WEEKDAYS = '월화수목금토일'
 
 
@@ -33,6 +35,11 @@ def esc(value):
 
 def name(indicator):
     return NAMES.get(indicator, indicator)
+
+
+def full_name(s):
+    """'한국 소비자물가'. 이름에 이미 EU가 든 비축률에는 나라를 붙이지 않는다."""
+    return name(s.indicator) if s.indicator == dd.GAS else f'{s.country} {name(s.indicator)}'
 
 
 @dataclass(frozen=True)
@@ -75,7 +82,7 @@ def read_state(params, book):
         s = replace(s, cell='한국|CPI' if ('한국', 'CPI') in book else next(iter(book.values())).key)
     if s.theme not in THEMES:
         s = replace(s, theme='물가·금리')
-    options = [i for i in THEMES[s.theme] if i in inds]
+    options = [i for i in (FIRST.get(s.theme), *THEMES[s.theme]) if i in inds]
     if s.ind not in options and options:
         s = replace(s, ind=options[0])
     if s.country not in countries:
@@ -104,7 +111,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.09'
+VERSION = '3.10'
 
 
 def footer(qr_url):
@@ -193,7 +200,7 @@ def source_note(items):
     converted = ' 미국 수출·수입은 금액을 증가율로 환산.' if any(s.converted for s in items) else ''
     gas = ' 비축률은 유로존이 아닌 EU 전체의 월말 값.' if any(s.indicator == dd.GAS for s in items) else ''
     if any(dd.month_open(s) for s in items):
-        gas = gas[:-1] + '이며 이번 달은 최근 집계일 값.'
+        gas = gas[:-1] + '이며 이번 달은 최근 집계일 값(전년동월대비는 1년 전 같은 날과의 차이).'
     return f"출처: {', '.join(map(str, names)) or '표기 없음'}. 최신 값의 기준시점 {when}.{converted}{gas}"
 
 
@@ -208,6 +215,10 @@ def rows_of(items, years):
             head.append(' '.join(x for x in (s.country, s.indicator if len({t.indicator for t in items}) > 1 else '', basis) if x))
             columns.append({t: signed(s.indicator, v) for t, v in zip(frame['기준시점_text'], frame['값'])})
             days.update(zip(frame['기준시점_text'], frame['기준시점']))
+    for s in items:
+        if s.versus is not None:
+            head.append(f'{s.indicator} 전년동월대비(%p)' if len(items) > 1 else '전년동월대비(%p)')
+            columns.append({t: signed(s.indicator, v) for t, v in zip(s.versus['기준시점_text'], s.versus['값'])})
     order = sorted(days, key=lambda t: (days[t], t), reverse=True)
     return head, [[t] + [c.get(t, '') for c in columns] for t in order]
 
@@ -219,6 +230,10 @@ def change(indicator, now, before):
         return ''
     d = round(now - before, 2)
     return f"<s>직전 대비 </s><b>{'+' if d > 0 else '−'}{abs(d):g}%p</b>" if d else '직전과 같음'
+
+
+def points(d):
+    return f"{'+' if d > 0 else '−' if d < 0 else ''}{abs(d):.1f}%p"
 
 
 def short_period(row, beside):
@@ -234,7 +249,9 @@ def second(s, short=True):
         return f"<span class='q'>{s.sub_basis} <b>{signed(s.indicator, s.sub_last['값'])}</b>{when}</span>"
     moved = change(s.indicator, s.last['값'], s.prev['값'] if s.prev is not None else None)
     if moved:
-        return f"<span class='q'>{moved}</span>"
+        year = dd.versus_last(s)
+        year = '' if year is None else f' <span class="y"><s>전년동월대비</s> <b>{points(year)}</b></span>'
+        return f"<span class='q'>{moved}{year}</span>"
     if s.basis in (dd.QOQ, dd.ANNUALIZED):
         return f"<span class='q'>{s.basis}</span>"
     if s.basis == dd.YOY and s.indicator != 'GDP(연간)':
@@ -287,7 +304,7 @@ def detail(state, book):
     head, rows = rows_of([s], state.years)
     title = f'{s.country} {s.indicator}'
     gray = f"회색 선은 {', '.join(dd.in_order([o.country for o in peers], dd.COUNTRY_ORDER))}. " if peers else ''
-    return (f'<section class="panel detail take"><div class="title"><h2>{esc(s.country)} {esc(name(s.indicator))}</h2>'
+    return (f'<section class="panel detail take"><div class="title"><h2>{esc(full_name(s))}</h2>'
             f'<button class="star" data-star="{esc(s.key)}" aria-label="자주 보는 지표에 담기">담기</button></div>'
             f'<div class="big"><div><span>{esc(s.basis or "최신 값")}</span><b>{signed(s.indicator, s.last["값"])}</b><small>{esc(s.unit)}</small></div>'
             f'{second_big(s)}</div><p>{esc(", ".join(f for f in facts if f))}</p>'
@@ -299,6 +316,9 @@ def second_big(s):
     if s.sub is not None:
         when = '' if s.sub_last['기준시점_text'] == s.last['기준시점_text'] else f" ({s.sub_last['기준시점_text']})"
         return f'<div class="sub"><span>{s.sub_basis}{when}</span><b>{signed(s.indicator, s.sub_last["값"])}</b><small>%</small></div>'
+    if dd.versus_last(s) is not None:
+        both = (('직전 대비', round(s.last['값'] - s.prev['값'], 1)) if s.prev is not None else None, ('전년동월대비', dd.versus_last(s)))
+        return ''.join(f'<div class="sub"><span>{t}</span><b>{points(d)[:-2]}</b><small>%p</small></div>' for t, d in filter(None, both))
     if s.basis == dd.YOY and s.indicator != 'GDP(연간)':
         return '<div class="sub none"><span>전기비</span><b>–</b><small>자료 없음</small></div>'
     return ''
@@ -388,7 +408,7 @@ def headline(indicator, items):
     else:
         title = f'{label}, 직전 값과 모두 같음'
     if len(items) == 1:
-        return f"{items[0].country} {label}, 직전 값{'보다 오름' if up else '보다 내림' if down else '과 같음'}", '가장 최근 값을 직전 값과 비교했습니다.'
+        return f"{label if indicator == dd.GAS else items[0].country + ' ' + label}, 직전 값{'보다 오름' if up else '보다 내림' if down else '과 같음'}", '가장 최근 값을 직전 값과 비교했습니다.'
     parts = [f"{t}: {', '.join(c)}." for t, c in (('오른 곳', up), ('내린 곳', down), ('같은 곳', same)) if c]
     if other and len(other) < len(items):
         parts.append(f"전동비가 없는 {', '.join(other)}은(는) 세지 않았습니다.")
@@ -400,7 +420,7 @@ def theme(state, book):
         return f'<main><section class="panel"><p>시트에 {esc(state.theme)} 지표가 없습니다.</p></section></main>'
     items = [book[(c, state.ind)] for c in dd.in_order([c for c, i in book if i == state.ind], dd.COUNTRY_ORDER)]
     inds = {i for _, i in book}
-    tabs = ''.join(go(state, t, state.theme == t, 'tab', theme=t, ind=next((i for i in v if i in inds), v[0]), c='') for t, v in THEMES.items())
+    tabs = ''.join(go(state, t, state.theme == t, 'tab', theme=t, ind=next((i for i in (FIRST.get(t), *v) if i in inds), v[0]), c='') for t, v in THEMES.items())
     chips = ''.join(go(state, name(i), state.ind == i, ind=i, c='') for i in THEMES[state.theme] if i in inds)
     picks = ''
     for s in items:
@@ -440,7 +460,7 @@ def _multiples(state, items, note):
     elif lines and lines[0].basis:
         scale = f'선은 전동비. {scale}'
     head, rows = rows_of(items, state.years)
-    return (f'<section class="panel take"><div class="title"><h2>나라별 {esc(name(state.ind))}</h2><p>{scale}</p></div>'
+    return (f'<section class="panel take"><div class="title"><h2>{'나라별 ' if len(items) > 1 else ''}{esc(name(state.ind))}</h2><p>{scale}</p></div>'
             f'<div class="cards">{cards}</div><p class="foot">{esc(note)}</p>{tools(f"나라별 {state.ind}", head, rows, note, drawn=excel.plan(items, state.years))}</section>')
 
 
@@ -504,7 +524,7 @@ def _ranking(state, items, book):
         rows += f'<tr class="{"late" if late else ""}"><th>{esc(s.country)}{when}</th>{first}<td class="gap"></td>{last}</tr>'
     head = (f'<tr class="groups"><th></th><th colspan="2" class="yoy">{"최신 값" if plain else "전동비"}</th><td class="gap"></td>'
             f'<th colspan="2" class="qoq">{"변화" if plain else "전기비"}</th></tr>')
-    old = '회색 막대는 가장 최근 시점보다 두 시점 이상 늦은 자료입니다. ' if 'class="late"' in rows else ''
+    old = (LATE if state.ind not in ('GDP(분기)', 'GDP(연간)') else LATE.replace('3개월', '두 시점')) + '<br>' if 'class="late"' in rows else ''
     foot = '실업률 기준은 나라마다 다릅니다(한국·미국은 계절조정).' if state.ind == '실업률' else ''
     if any(s.qoq_basis == dd.ANNUALIZED for s in items):
         foot = '미국 전기비연율은 전기비를 1년치로 늘린 값이라 막대로 견주지 않습니다.'
@@ -516,16 +536,14 @@ def _real(book):
     most = [r[3] for r in rows]
     body = ''.join(f'<tr class="{"late" if late else ""}"><th>{esc(c)}{f"<small>{esc(late)}</small>" if late else ""}</th>{_bar(d, most)}'
                    f'<td class="num">{"+" if d > 0 else ""}{signed("기준금리", d)}</td><td><small>{signed("기준금리", r)} − {signed("", p)}</small></td></tr>' for c, r, p, d, late in rows)
-    old = '<p class="foot">회색 막대는 금리나 물가 자료가 다른 나라보다 2개월 이상 늦은 나라입니다. 나라 이름 아래에 그 시점을 적었습니다.</p>' if any(r[4] for r in rows) else ''
+    old = f'<p class="foot">{LATE}</p>' if any(r[4] for r in rows) else ''
     return f'<section class="panel"><h2>실질금리 (물가를 뺀 기준금리)</h2><p>기준금리에서 최신 소비자물가 상승률을 뺀 값, %p</p><table class="rank real">{body}</table>{old}</section>'
 
 
 # --- 국가별 ---
 def country(state, book):
     picks = ''.join(go(state, esc(c), c == state.country, country=c) for c in dd.in_order([c for c, _ in book], dd.COUNTRY_ORDER))
-    items = {i: book[(state.country, i)] for i in dd.in_order([i for c, i in book if c == state.country], dd.INDICATOR_ORDER)}
-    order = [items[i] for t in THEMES.values() for i in t if i in items]
-    order += [s for s in items.values() if s not in order]
+    order = [book[(state.country, i)] for i in dd.in_order([i for c, i in book if c == state.country], dd.INDICATOR_ORDER)]
     note = source_note(order)
     cards = ''.join(_card(state, s, name(s.indicator), s.unit, (380, 128, 66), source_note([s])) for s in order)
     head, rows = rows_of(order, state.years)

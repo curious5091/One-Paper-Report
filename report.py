@@ -89,7 +89,7 @@ def build(df, book, now):
 
     /* [간격 조정] 테이블 자체의 하단 마진 축소 */
     table {{ border-collapse: collapse; width: 100%; margin-bottom: 6px; page-break-inside: avoid; }}
-    th, td {{ border: 1px solid black; padding: 2px; font-size: 8pt; text-align: center; color: #000; }}
+    th, td {{ border: 1px solid black; padding: 1px 2px; font-size: 8pt; text-align: center; color: #000; }}
 
     /* [간격 조정] 국가명 h3 타이틀의 상하 마진 여백을 슬림하게 축소 */
     h3 {{ margin: 2px 0 6px 0; font-size: 15pt; font-weight: bold; border-left: 6px solid #222; padding-left: 12px; }}
@@ -141,7 +141,7 @@ def build(df, book, now):
         countries_printed += 1
 
         # [간격 조정] 박스 자체의 상하 패딩을 12px에서 5px로 줄여 내부 공백을 타이트하게 조절
-        html += f'<div style="background-color:{bg_color}; padding: 5px 12px; margin-bottom:12px; border:1px solid #ddd; page-break-inside: avoid;">'
+        html += f'<div style="background-color:{bg_color}; padding: 5px 12px; margin-bottom:16px; border:1px solid #ddd; page-break-inside: avoid;">'
         html += f'<h3>{_esc(country)}</h3>'
 
         key_y, key_q = (country, 'GDP(연간)'), (country, 'GDP(분기)')
@@ -168,12 +168,16 @@ def build(df, book, now):
             html += '<table><tr><th style="width:110px;">지표명</th>' + ''.join(f'<th style="white-space: nowrap;">{p}</th>' for p in all_p) + '</tr>'
             for k in sorted(other_keys, key=lambda x: indicator_sort_dict.get(x[1], 99)):
                 unit, base, _ = meta[k]
-                b_text = f", {_esc(base)}" if k[1] not in omit_base and not pd.isna(base) and base != '-' else ", EU" if k[1] == dd.GAS else ""
+                b_text = f", {_esc(base)}" if k[1] not in omit_base and not pd.isna(base) and base != '-' else ""
                 html += f'<tr><td style="text-align:left; padding-left:5px; white-space: nowrap;"><b>{_esc(k[1])}</b> <span style="font-size:7pt;">({_esc(unit)}{b_text})</span></td>'
                 html += ''.join(f'<td>{value_map[k].get(p, "")}</td>' for p in all_p)
                 html += '</tr>'
-                for basis, values in others.get(k, []):
-                    html += f'<tr><td style="text-align:left; padding-left:16px;"><span style="font-size:7pt;">%, {basis}</span></td>'
+                extra = [(f'%, {basis}', values) for basis, values in others.get(k, [])]
+                versus = book[k].versus if k in book else None
+                if versus is not None:
+                    extra.append(('%p, 전년동월대비', {t: dd.fmt(k[1], v) for t, v in zip(versus['기준시점_text'], versus['값'])}))
+                for text, values in extra:
+                    html += f'<tr><td style="text-align:left; padding-left:16px;"><span style="font-size:7pt;">{text}</span></td>'
                     html += ''.join(f'<td>{values.get(p, "")}</td>' for p in all_p)
                     html += '</tr>'
             html += '</table>'
@@ -181,7 +185,7 @@ def build(df, book, now):
 
     html += '<div style="font-size:7.5pt; color:#444;">들여 쓴 행은 같은 지표의 다른 기준입니다. 한국은행 ECOS와 Eurostat에서 자동수집하며, 미국 수출·수입은 금액을 증가율로 환산했습니다.'
     if any(i == dd.GAS for _, i in value_map):
-        html += ' 천연가스 비축률은 EU 전체의 월말 값(이번 달은 최근 집계일 값)이며 출처는 GIE AGSI입니다.'
+        html += ' EU 천연가스 비축률은 월말 값(이번 달은 최근 집계일 값, 전년동월대비는 1년 전 같은 날과의 차이)이며 출처는 GIE AGSI입니다.'
     html += '</div>'
     html += '</body></html>'
     return html

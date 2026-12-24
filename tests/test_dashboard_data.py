@@ -123,7 +123,12 @@ def test_position_needs_eight_values():
     assert dd.position(book(monthly("한국", "CPI", range(8)))["한국", "CPI"]) == 1
 
 
-def test_late_only_after_two_steps():
+def test_late_from_three_months():
+    b = book([rate("한국", "2026-12", 3), rate("미국", "2026-10", 4), rate("일본", "2026-9", 1)])
+    assert [dd.is_late(b[c, "기준금리"], b) for c in ("미국", "일본")] == [False, True]
+
+
+def test_late_policy_rate():
     b = book([rate("한국", "2026-12", 3), rate("미국", "2026-11", 4), rate("베트남", "2026-4", 4.5)])
     assert [dd.is_late(b[c, "기준금리"], b) for c in ("한국", "미국", "베트남")] == [False, False, True]
 

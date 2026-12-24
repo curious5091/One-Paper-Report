@@ -4,12 +4,13 @@ from dataclasses import dataclass
 import pandas as pd
 
 COUNTRY_ORDER = ['한국', '미국', '중국', '일본', '유로존', '베트남', '인도', '인도네시아', '폴란드']
+# 정해진 표시 순서. 화면과 리포트가 모두 따른다. 여기에 없는 지표는 맨 뒤에 온다.
 INDICATOR_ORDER = [
-    'GDP(연간)', 'GDP(분기)', '기준금리', '실업률', 'PCE', 'CPI', 'PPI',
-    '무역수지', '수출', '수입', '소매판매', '산업생산', '건설투자', '설비투자', '부동산투자', '실질임금',
-    '천연가스 비축률'
+    'GDP(연간)', 'GDP(분기)', '기준금리', 'PCE', 'CPI', 'PPI', '실업률', '무역수지', '수출', '수입',
+    '소매판매', '산업생산', '건설투자', '설비투자', '부동산투자', '실질임금', 'EU 천연가스 비축률', '단칸'
 ]
-GAS = '천연가스 비축률'
+GAS = 'EU 천연가스 비축률'
+GAS_YOY = f'{GAS} 전년동월대비'  # 따로 보이지 않고 비축률에 붙인다
 
 # 나라별 고정 색. 한국은 먹색, 나머지는 색각 이상 구분 검사를 통과한 순서
 COUNTRY_COLORS = {
@@ -173,6 +174,7 @@ class Series:
     sub: pd.DataFrame = None
     sub_basis: str = ''
     converted: bool = False   # 금액을 증가율로 환산한 자료인지
+    versus: pd.DataFrame = None  # 비축률의 전년동월대비(%p)
 
     @property
     def key(self):
@@ -236,14 +238,18 @@ def build(df, extra=None):
         sub = next((k for k in kinds[1:] if k), None)
         out[(c, i)] = Series(c, i, main, kinds[0], common(main['단위']) or '단위 미입력',
                              p[sub] if sub else None, sub or '', bool(p.get('환산')))
+    for key in [k for k in out if k[1] == GAS_YOY]:
+        versus, gas = out.pop(key), out.get((key[0], GAS))
+        if gas is not None:
+            gas.versus = versus.main
     return out
 
 
 def is_late(series, book):
-    """같은 지표의 가장 최근 시점보다 두 시점 이상 늦은 자료인지."""
+    """같은 지표의 가장 최근 시점보다 3개월 이상 늦은 자료인지. 분기와 연간은 두 시점 이상."""
     newest = max(s.last['기준시점'] for s in book.values() if s.indicator == series.indicator)
     gap = (newest.year - series.last['기준시점'].year) * 12 + newest.month - series.last['기준시점'].month
-    return gap >= 2 * step_months(series.indicator)
+    return gap >= max(3, 2 * step_months(series.indicator))
 
 
 def position(series):
@@ -258,6 +264,11 @@ def year_ago(series):
     day = series.last['기준시점'] - pd.DateOffset(years=1)
     row = series.main[series.main['기준시점'] == day]
     return row.iloc[0] if len(row) else None
+
+
+def versus_last(series):
+    """최신 시점의 전년동월대비(%p). 같은 시점의 값이 없으면 None."""
+    return at_period(series.versus, series.last['기준시점_text'])
 
 
 def month_open(series):
