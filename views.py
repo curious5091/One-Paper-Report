@@ -111,7 +111,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.11'
+VERSION = '3.12'
 
 
 def footer(qr_url):
@@ -437,7 +437,8 @@ def theme(state, book):
         picks += (go(state, esc(s.country), on, c=','.join(after)) if len(after) <= 5
                   else f'<button class="chip" disabled title="다섯 나라까지 고를 수 있습니다">{esc(s.country)}</button>')
     clear = go(state, '모두 보기', cls='plain', c='') if state.picked else ''
-    bar = (f'<div class="bar"><nav>{tabs}</nav><span class="group">{chips}</span></div>'
+    bar = (f'<div class="bar"><nav>{tabs}</nav></div>'
+           f'<div class="bar second picks-row"><span class="label">세부 지표</span><span class="group main">{chips}</span></div>'
            f'<div class="bar second"><span class="label">겹쳐 볼 나라</span><span class="group">{picks}</span>{clear}<span class="right">{bases(state) if has_views(items) else ""}{periods(state)}</span></div>')
     title, text = headline(state.ind, items)
     chosen = [s for s in items if s.country in state.picked]
