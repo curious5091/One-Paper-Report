@@ -10,8 +10,7 @@ h1 {font-size: 22px; font-weight: 700;} h2 {font-size: 17px; font-weight: 700;}
 p, small, .foot, .label {color: #55637a;} small {font-size: 12px; font-weight: 400;}
 header {background: #0c2d5e; color: #fff; display: flex; align-items: center; min-height: 56px; padding: 0 24px; gap: 28px;}
 .brand {display: flex; align-items: center; white-space: nowrap;} .root .brand {color: #fff; margin-right: 32px;} .brand b {display: flex; align-items: center; font-size: 40px; line-height: 1.1; letter-spacing: .2px;}
-/* 로고 그림에서 기울어진 테두리를 빼고 흰 원 안에 글자만 보이게 합니다 */
-.logo {width: 48px; height: 48px; margin: 6px 11px 6px 0; border-radius: 50%; overflow: hidden; background: #fff; flex: none;} .logo img {display: block; width: 57px; height: 57px; margin: -4.5px; clip-path: circle(21.6px at 29.2px 29.2px);} .badge {background: #ff7a2f; color: #14233b; font-size: 12px; line-height: 1.45; letter-spacing: .2px; padding: 2px 7px; margin-left: 8px; border-radius: 3px;}
+.logo {width: 54px; height: 54px; margin: 3px 10px 3px 0; flex: none;} .logo img {display: block; width: 100%; height: 100%;} .badge {background: #ff7a2f; color: #14233b; font-size: 12px; line-height: 1.45; letter-spacing: .2px; padding: 2px 7px; margin-left: 8px; border-radius: 3px;}
 header nav, .bar nav {display: flex; gap: 24px;}
 .root .menu {color: #c3d1e7; font-size: 18px; padding: 15px 0 12px; border-bottom: 3px solid transparent; white-space: nowrap;}
 .root .menu:hover {color: #fff;} .root .menu.on {color: #fff; font-weight: 700; border-color: #ff7a2f;}
