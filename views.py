@@ -102,7 +102,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.04'
+VERSION = '3.05'
 
 
 def footer(qr_url):
@@ -424,11 +424,16 @@ def _overlay(state, items, note):
             f'<div class="scroll tall"><table class="values"><thead><tr>{"".join(f"<th>{esc(h)}</th>" for h in head)}</tr></thead><tbody>{shown}</tbody></table></div></section>')
 
 
-def _bar(value, values):
-    """values 중 가장 큰 값에 맞춘 막대. 음수가 하나라도 있으면 가운데가 0이다."""
-    side, plus = 'neg' if value < 0 else 'pos', min(values) >= 0
-    width = abs(value) / (max(map(abs, values)) or 1) * (100 if plus else 50)
-    return f'<span class="track{" plus" if plus else ""}"><i class="{side}" style="width:{width:.1f}%"></i></span>'
+def _bar(value, values, group='', text=''):
+    """values 중 가장 큰 값에 맞춘 막대 칸. 세로선이 0이고, 음수가 하나라도 있으면 가운데에 온다."""
+    plus, bar = not values or min(values) >= 0, text
+    if value is not None:
+        width = abs(value) / (max(map(abs, values)) or 1) * (96 if plus else 46)
+        bar = f'<i class="{"neg" if value < 0 else "pos"}" style="width:{width:.1f}%"></i>'
+    return f'<td class="zero{" plus" if plus else ""} {group}"><span class="track">{bar}</span></td>'
+
+
+NO_VALUE = '<td class="num none {}">–</td>'
 
 
 def _ranking(state, items, book):
@@ -445,19 +450,21 @@ def _ranking(state, items, book):
     for s in order:
         v, late = s.last['값'], dd.is_late(s, book)
         when = f"<small>{esc(s.last['기준시점_text'])}</small>" if late else ''
-        first = '<td colspan="2" class="none">–</td>' if s.basis in (dd.QOQ, dd.ANNUALIZED) else f'<td>{_bar(v, most)}</td><td class="num">{signed(s.indicator, v)}</td>'
+        first = _bar(None, most, 'yoy') + NO_VALUE.format('yoy') if s.basis in (dd.QOQ, dd.ANNUALIZED) else (
+            _bar(v, most, 'yoy') + f'<td class="num yoy">{signed(s.indicator, v)}</td>')
         if plain:
-            last = f'<td colspan="2">{second(s)}</td>'
+            last = f'<td colspan="2" class="qoq">{second(s)}</td>'
         elif s.qoq is None:
-            last = '<td colspan="2" class="none">–</td>'
+            last = _bar(None, most_q, 'qoq') + NO_VALUE.format('qoq')
         else:
             q = s.qoq.iloc[-1]['값']
             if s.sub is not None and s.sub_last['기준시점_text'] != s.last['기준시점_text']:
                 when = f"<small>{s.last['기준시점_text']}, {s.sub_basis}는 {short_period(s.sub_last, s.last)}</small>"
-            last = (f'<td>{_bar(q, most_q)}</td><td class="num">{signed(s.indicator, q)}</td>' if s.qoq_basis == dd.QOQ
-                    else f'<td><small>연율</small></td><td class="num">{signed(s.indicator, q)}</td>')
-        rows += f'<tr class="{"late" if late else ""}"><th>{esc(s.country)}{when}</th>{first}{last}</tr>'
-    head = f'<tr><th></th><th colspan="2">{"최신 값" if plain else "전동비"}</th><th colspan="2">{"변화" if plain else "전기비"}</th></tr>'
+            last = (_bar(q, most_q, 'qoq') if s.qoq_basis == dd.QOQ else _bar(None, most_q, 'qoq', '<small>연율</small>')) + (
+                f'<td class="num qoq">{signed(s.indicator, q)}</td>')
+        rows += f'<tr class="{"late" if late else ""}"><th>{esc(s.country)}{when}</th>{first}<td class="gap"></td>{last}</tr>'
+    head = (f'<tr class="groups"><th></th><th colspan="2" class="yoy">{"최신 값" if plain else "전동비"}</th><td class="gap"></td>'
+            f'<th colspan="2" class="qoq">{"변화" if plain else "전기비"}</th></tr>')
     foot = '실업률 기준은 나라마다 다릅니다(한국·미국은 계절조정).' if state.ind == '실업률' else ''
     if any(s.qoq_basis == dd.ANNUALIZED for s in items):
         foot = '미국 전기비연율은 전기비를 1년치로 늘린 값이라 막대로 견주지 않습니다.'
@@ -467,7 +474,7 @@ def _ranking(state, items, book):
 def _real(book):
     rows = dd.real_rates(book)
     most = [r[3] for r in rows]
-    body = ''.join(f'<tr class="{"late" if late else ""}"><th>{esc(c)}{f"<small>{esc(late)}</small>" if late else ""}</th><td>{_bar(d, most)}</td>'
+    body = ''.join(f'<tr class="{"late" if late else ""}"><th>{esc(c)}{f"<small>{esc(late)}</small>" if late else ""}</th>{_bar(d, most)}'
                    f'<td class="num">{"+" if d > 0 else ""}{signed("기준금리", d)}</td><td><small>{signed("기준금리", r)} − {signed("", p)}</small></td></tr>' for c, r, p, d, late in rows)
     return f'<section class="panel"><h2>실질금리 (물가를 뺀 기준금리)</h2><p>기준금리에서 최신 소비자물가 상승률을 뺀 값, %p</p><table class="rank real">{body}</table></section>'
 
