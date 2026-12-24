@@ -102,7 +102,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.03'
+VERSION = '3.04'
 
 
 def footer(qr_url):
@@ -469,7 +469,7 @@ def _real(book):
     most = [r[3] for r in rows]
     body = ''.join(f'<tr class="{"late" if late else ""}"><th>{esc(c)}{f"<small>{esc(late)}</small>" if late else ""}</th><td>{_bar(d, most)}</td>'
                    f'<td class="num">{"+" if d > 0 else ""}{signed("기준금리", d)}</td><td><small>{signed("기준금리", r)} − {signed("", p)}</small></td></tr>' for c, r, p, d, late in rows)
-    return f'<section class="panel"><h2>물가를 뺀 기준금리</h2><p>기준금리에서 최신 소비자물가 상승률을 뺀 값, %p</p><table class="rank real">{body}</table></section>'
+    return f'<section class="panel"><h2>실질금리 (물가를 뺀 기준금리)</h2><p>기준금리에서 최신 소비자물가 상승률을 뺀 값, %p</p><table class="rank real">{body}</table></section>'
 
 
 # --- 국가별 ---
