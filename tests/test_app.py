@@ -180,3 +180,27 @@ def test_excel_charts_follow_the_screen(run):
     assert len(excel_parts(page(run(qoq(), view="theme", ind="CPI")))) == 4  # 세 나라 전동비와 한국 전기비
     line, bars = excel_parts(page(run(qoq(), view="theme", ind="CPI", c="한국,미국")))
     assert line.count("<c:ser>") == 2 and bars.count("<c:ser>") == 1
+
+
+def gas(published):
+    return dd.clean(pd.DataFrame([("유로존", dd.GAS, "매월", f"{y}-{m}", v, "%", published, "GIE AGSI(EU 전체)", "-")
+                                  for y, m, v in ((2025, 12, 62), (2026, 11, 64.5), (2026, 12, 55.2))], columns=COLS))
+
+
+def test_gas_storage_appears_and_is_labeled_as_eu(run):
+    text = page(run(gas("2026-12-24"), view="board", cell=f"유로존|{dd.GAS}"))
+    assert "유로존이 아닌 EU 전체" in text and "이번 달은 최근 집계일 값" in text
+    df = dd.clean(database())
+    text = report.build(df, dd.build(df, gas("2026-12-24")), "")
+    assert "<b>천연가스 비축률</b>" in text and "%, EU)" in text and "<td>55.2</td>" in text
+
+
+def test_gas_storage_compares_with_last_year_only_after_the_month_ends():
+    for published, shown in (("2026-12-31", False), ("2027-01-02", True)):
+        s = dd.build(gas(published))["유로존", dd.GAS]
+        assert dd.month_open(s) is not shown
+        assert ("1년 전 62.0" in views.detail(views.State(cell=s.key), {("유로존", dd.GAS): s})) is shown
+
+
+def test_single_country_headline():
+    assert views.headline(dd.GAS, [dd.build(gas("2026-12-24"))["유로존", dd.GAS]])[0] == "유로존 천연가스 비축률, 직전 값보다 내림"
