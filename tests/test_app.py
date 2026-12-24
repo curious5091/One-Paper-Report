@@ -10,6 +10,7 @@ import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 import dashboard_data as dd
+import excel
 import report
 import views
 
@@ -117,7 +118,7 @@ def test_report_labels_us_gdp_basis():
 
 
 def test_excel_keeps_numbers_as_numbers():
-    data = base64.b64decode(views.excel("제목", ["기준시점", "값"], [["2026-11", "−1,216.6"], ["2026-10", ""]], "출처"))
+    data = base64.b64decode(excel.build("제목", ["기준시점", "값"], [["2026-11", "−1,216.6"], ["2026-10", ""]], "출처"))
     sheet = zipfile.ZipFile(io.BytesIO(data)).read("xl/worksheets/sheet1.xml").decode()
     assert "<v>-1216.6</v>" in sheet
 
@@ -161,3 +162,21 @@ def test_no_basis_switch_for_policy_rate(run):
 def test_overlay_draws_only_the_chosen_basis(run):
     chart = page(run(qoq(), view="theme", ind="CPI", c="한국,미국", b="yoy")).split('<svg class="chart"')[1].split("</svg>")[0]
     assert "전동비 (%)" in chart and "전기비 (%)" not in chart
+
+
+def excel_parts(text):
+    data = text.split('data-do="xlsx"')[1].split('data-file="')[1].split('"')[0]
+    book = zipfile.ZipFile(io.BytesIO(base64.b64decode(data)))
+    return [book.read(n).decode() for n in sorted(book.namelist()) if n.startswith("xl/charts/chart")]
+
+
+def test_excel_has_a_line_for_yoy_and_bars_for_qoq(run):
+    line, bars = excel_parts(page(run(qoq(), view="board", cell="한국|CPI")))
+    assert "<c:lineChart>" in line and "한국 CPI 전동비 (%)" in line
+    assert "<c:barChart>" in bars and "한국 CPI 전기비 (%)" in bars
+
+
+def test_excel_charts_follow_the_screen(run):
+    assert len(excel_parts(page(run(qoq(), view="theme", ind="CPI")))) == 4  # 세 나라 전동비와 한국 전기비
+    line, bars = excel_parts(page(run(qoq(), view="theme", ind="CPI", c="한국,미국")))
+    assert line.count("<c:ser>") == 2 and bars.count("<c:ser>") == 1
