@@ -195,9 +195,9 @@ function render() {
   const { book } = store, state = views.readState(paramsOf(location.search), book), [date, time] = kst(store.readAt)
   const focused = document.activeElement?.dataset?.go, typed = root.querySelector('#find')?.value ?? ''
   views.workbooks.length = 0
-  root.innerHTML = views.top(state, book, 'GitHub')
+  root.innerHTML = views.top(state, book, `${date.slice(5)} ${time}`, 'GitHub')
     + (store.missingOther ? warn('전기비 자료를 읽지 못해 시트에 있는 값만 보여줍니다. 잠시 뒤 새로 고쳐 주세요.') : '')
-    + body(state) + (state.view === 'report' ? '' : views.footer(`${date.slice(5)} ${time}`)) // 리포트에는 QR이 이미 들어 있다
+    + body(state) + (state.view === 'report' ? '' : views.footer()) // 리포트에는 QR이 이미 들어 있다
   root.append(tip)
   tip.hidden = true
   if (state.view === 'report') root.querySelector('.report').srcdoc = report.build(store.rows, book, `${date} ${time}`)
@@ -240,7 +240,11 @@ root.onclick = e => {
     return pick(card, mode)
   }
   if (all !== undefined) picked = {}
-  if (go) return move(go)
+  if (go) {
+    move(go)
+    if (go === views.HOME) scrollTo(0, 0)
+    return
+  }
   if (star) {
     const keys = favorites()
     try {

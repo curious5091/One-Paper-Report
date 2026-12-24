@@ -9,9 +9,9 @@ h1, h2, p, ul {margin: 0; padding: 0;}
 h1 {font-size: 22px; font-weight: 700;} h2 {font-size: 17px; font-weight: 700;}
 p, small, .foot, .label {color: #55637a;} small {font-size: 12px; font-weight: 400;}
 header {background: #0c2d5e; color: #fff; display: flex; align-items: center; min-height: 56px; padding: 0 24px; gap: 28px;}
-.brand {display: flex; align-items: center; font-size: 32px; letter-spacing: .2px; white-space: nowrap;}
+.brand {display: flex; align-items: center; white-space: nowrap;} .root .brand {color: #fff;} .brand b {display: flex; align-items: center; font-size: 32px; line-height: 1.05; letter-spacing: .2px;} .brand small {display: block; font-size: 13px; line-height: 1.3; color: #c3d1e7;}
 /* 로고 그림에서 기울어진 테두리를 빼고 흰 원 안에 글자만 보이게 합니다 */
-.logo {width: 48px; height: 48px; margin: 6px 11px 6px 0; border-radius: 50%; overflow: hidden; background: #fff; flex: none;} .logo img {display: block; width: 57px; height: 57px; margin: -4.5px; clip-path: circle(21.6px at 29.2px 29.2px);} .badge {background: #ff7a2f; color: #14233b; font-size: 12px; padding: 2px 7px; margin-left: 8px; border-radius: 3px;}
+.logo {width: 48px; height: 48px; margin: 6px 11px 6px 0; border-radius: 50%; overflow: hidden; background: #fff; flex: none;} .logo img {display: block; width: 57px; height: 57px; margin: -4.5px; clip-path: circle(21.6px at 29.2px 29.2px);} .badge {background: #ff7a2f; color: #14233b; font-size: 12px; line-height: 1.45; letter-spacing: .2px; padding: 2px 7px; margin-left: 8px; border-radius: 3px;}
 header nav, .bar nav {display: flex; gap: 24px;}
 .root .menu {color: #c3d1e7; font-size: 18px; padding: 15px 0 12px; border-bottom: 3px solid transparent; white-space: nowrap;}
 .root .menu:hover {color: #fff;} .root .menu.on {color: #fff; font-weight: 700; border-color: #ff7a2f;}
@@ -81,6 +81,6 @@ main.theme .picks:empty {display: none;} .root .picks {min-height: 23px; display
 @media (max-width: 1240px) {main.board, main.theme {grid-template-columns: minmax(0, 1fr) 330px;} main.week {grid-template-columns: minmax(0, 1fr) 270px;} .cards {grid-template-columns: repeat(2, minmax(0, 1fr));} header {gap: 20px; padding: 0 16px;} header nav {gap: 18px;} main {padding: 10px 10px 20px;} .grid {border-spacing: 3px;} .grid th:first-child {width: 80px;} .grid .q s {display: none;} .cell .v {font-size: 16px;} .root .cell {padding: 6px 6px 3px;} .q {letter-spacing: -.3px;} .root #find {width: 150px;}}
 @media (max-width: 1240px) {.track {min-width: 46px;} .cards .card:nth-child(n) {background: none;} .cards .card:nth-child(4n), .cards .card:nth-child(4n+1) {background: #f1f2f4;}}
 @media (max-width: 960px) {main.board, main.theme, main.week {grid-template-columns: minmax(0, 1fr);} header {flex-wrap: wrap; gap: 0 18px; padding: 8px 14px 0;} .root #find {order: 2;} header nav {order: 3; width: 100%;} .root .menu {padding: 9px 0 8px;} .detail .chart {max-width: 460px;} .cards .chart {max-width: 380px;}}
-footer {padding: 0 24px 28px; font-size: 15px;} footer p {display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 2px 20px; padding-bottom: 14px; line-height: 1.6;} footer p small {font-size: 13px;} footer div {display: flex; align-items: center; gap: 16px;} footer b {font-size: 17px;} footer .onepage {font-size: 22px; color: #14233b;} footer img {width: 84px; height: 84px; background: #fff; padding: 3px;}
+footer {padding: 0 24px 28px; font-size: 15px;} footer p {display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 2px 20px; padding-bottom: 14px; line-height: 1.6;} footer div {display: flex; align-items: center; gap: 16px;} footer b {font-size: 17px;} footer .onepage {font-size: 22px; color: #14233b;} footer img {width: 84px; height: 84px; background: #fff; padding: 3px;}
 .warn {background: #fff3d6; color: #5c4300; padding: 8px 24px; font-size: 13px;}
 [hidden] {display: none !important;}

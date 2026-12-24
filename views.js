@@ -5,8 +5,10 @@ import { esc, signed } from './charts.js'
 import { plan } from './excel.js'
 
 // 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-export const VERSION = '3.17'
+export const VERSION = '3.18'
 
+/** 로고를 누르면 가는 곳. 초기 페이지를 따로 만들면 여기만 바꿉니다. */
+export const HOME = 'view=board'
 const MENUS = { board: '상황판', week: '이번 주', theme: '주제별', country: '국가별', forecast: '전망치', report: '인쇄용 리포트' }
 const BASES = [['', '전체'], ['yoy', '전동비'], ['qoq', '전기비']]
 const PERIODS = [['1', '1년'], ['3', '3년'], ['5', '5년'], ['all', '전체']]
@@ -70,18 +72,18 @@ export const go = (state, label, changes, { on = false, cls = 'chip', all } = {}
 const ordered = book => countriesOf(book).flatMap(c =>
   dd.inOrder([...book.values()].filter(s => s.country === c).map(s => s.indicator), dd.INDICATOR_ORDER).map(i => book.get(`${c}|${i}`)))
 
-export function top(state, book, badge = '') {
+/** readAt은 '12-24 13:05'처럼 적은 시각. */
+export function top(state, book, readAt, badge = '') {
   const menus = Object.entries(MENUS).map(([k, m]) => go(state, m, { view: k }, { on: state.view === k, cls: 'menu' })).join('')
   const options = ordered(book).map(s => `<option value="${esc(s.country)} ${esc(s.indicator)}">`).join('')
-  return `<header><b class="brand"><span class="logo"><img src="app_icon.png" alt=""></span>IBK ERI OPER${badge && `<span class="badge">${badge}</span>`}</b><nav>${menus}</nav>`
+  return `<header><button class="brand" data-go="${HOME}" title="상황판으로"><span class="logo"><img src="app_icon.png" alt=""></span>`
+    + `<span><b>OPER${badge && `<span class="badge">${badge}</span>`}</b><small>DB에서 자료를 읽은 시각 ${readAt}</small></span></button><nav>${menus}</nav>`
     + `<input id="find" list="find-list" placeholder="지표 찾기 (예: 한국 CPI)" aria-label="지표 찾기" autocomplete="off">`
     + `<datalist id="find-list">${options}</datalist></header>`
 }
 
-/** readAt은 '12-24 13:05'처럼 적은 시각. */
-export const footer = readAt =>
-  `<footer><p><span><b class="onepage">One Page Economic Report</b> - IBK ERI (ver.${VERSION}).<br>Made by curious@ibk.co.kr with ChatGPT / Version up with Gemini, Claude</span>`
-  + `<small>DB에서 자료를 읽은 시각 ${readAt}</small></p>`
+export const footer = () =>
+  `<footer><p><span><b class="onepage">One Page Economic Report</b> - IBK ERI (ver.${VERSION}).<br>Made by curious@ibk.co.kr with ChatGPT / Version up with Gemini, Claude</span></p>`
   + `<div><img src="QR_ibk_eri_bot.png" alt="텔레그램 알림 구독 QR 코드"><b>텔레그램 알림 구독 QR</b></div></footer>`
 
 const periods = state => '<span class="label">기간</span><span class="group" aria-label="기간">'
