@@ -1,16 +1,14 @@
 """화면 네 개의 HTML. 화면 상태는 State(주소의 값) 하나로만 정해진다."""
-import base64
 import html
-import io
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from urllib.parse import urlencode
 
 import pandas as pd
-import xlsxwriter
 
 import charts
 import dashboard_data as dd
+import excel
 from charts import signed
 
 MENUS = {'board': '상황판', 'week': '이번 주', 'theme': '주제별', 'country': '국가별', 'report': '인쇄용 리포트'}
@@ -106,7 +104,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.07'
+VERSION = '3.08'
 
 
 def footer(qr_url):
@@ -171,7 +169,7 @@ def _card(state, s, title, unit, size, note, others=(), main_range=None, bar_ran
 
 
 # --- 가져가기 ---
-def tools(title, head, rows, note, chart=True):
+def tools(title, head, rows, note, chart=True, drawn=()):
     """표 복사, 그래프 저장, 엑셀 단추와 거기에 쓰는 표. 값은 화면과 같은 글자로 담는다."""
     cells = ''.join('<tr>' + ''.join(f'<td>{esc(v)}</td>' for v in r) + '</tr>' for r in rows)
     table = (f'<table class="copy" border="1" hidden><caption>{esc(title)}</caption><thead><tr>'
@@ -179,28 +177,8 @@ def tools(title, head, rows, note, chart=True):
              f'<td colspan="{len(head)}">{esc(note)}</td></tr></tfoot></table>')
     save = '<button class="btn" data-do="png">그래프 저장</button>' if chart else ''
     return (f'<div class="tools"><button class="btn main" data-do="copy">표 복사</button>{save}'
-            f'<button class="btn" data-do="xlsx" data-name="{esc(title)}" data-file="{excel(title, head, rows, note)}">엑셀</button>'
+            f'<button class="btn" data-do="xlsx" data-name="{esc(title)}" data-file="{excel.build(title, head, rows, note, drawn)}">엑셀</button>'
             f'<button class="btn" data-do="link">링크 복사</button>{table}</div>')
-
-
-def excel(title, head, rows, note):
-    out = io.BytesIO()
-    book = xlsxwriter.Workbook(out, {'in_memory': True, 'strings_to_formulas': False, 'strings_to_urls': False})
-    sheet = book.add_worksheet('자료')
-    bold = book.add_format({'bold': True})
-    sheet.write_string(0, 0, title, bold)
-    sheet.write_string(1, 0, note)
-    for k, h in enumerate(head):
-        sheet.write_string(3, k, str(h), bold)
-    for n, row in enumerate(rows):
-        for k, v in enumerate(row):
-            try:
-                sheet.write_number(4 + n, k, float(str(v).replace(',', '').replace('−', '-')))
-            except ValueError:
-                sheet.write_string(4 + n, k, str(v))
-    sheet.set_column(0, len(head), 16)
-    book.close()
-    return base64.b64encode(out.getvalue()).decode()
 
 
 def source_note(items):
@@ -311,7 +289,7 @@ def detail(state, book):
             f'<div class="big"><div><span>{esc(s.basis or "최신 값")}</span><b>{signed(s.indicator, s.last["값"])}</b><small>{esc(s.unit)}</small></div>'
             f'{second_big(s)}</div><p>{esc(", ".join(f for f in facts if f))}</p>'
             f'{periods(state)}{charts.pair(s, state.years, others=[o.main for o in peers], note=note)}'
-            f'<p class="foot">{esc(gray + note)}</p>{tools(title, head, rows, note)}</section>')
+            f'<p class="foot">{esc(gray + note)}</p>{tools(title, head, rows, note, drawn=excel.plan([s], state.years))}</section>')
 
 
 def second_big(s):
@@ -456,15 +434,16 @@ def _multiples(state, items, note):
         scale = f'선은 전동비. {scale}'
     head, rows = rows_of(items, state.years)
     return (f'<section class="panel take"><div class="title"><h2>나라별 {esc(name(state.ind))}</h2><p>{scale}</p></div>'
-            f'<div class="cards">{cards}</div><p class="foot">{esc(note)}</p>{tools(f"나라별 {state.ind}", head, rows, note)}</section>')
+            f'<div class="cards">{cards}</div><p class="foot">{esc(note)}</p>{tools(f"나라별 {state.ind}", head, rows, note, drawn=excel.plan(items, state.years))}</section>')
 
 
 def _overlay(state, items, note):
-    names = ', '.join(s.country for s in items)
+    names, drawn = ', '.join(s.country for s in items), ()
     title = f'{state.ind} 비교 ({names})'
     if len({s.unit for s in items}) > 1:
         chart = '<p>고른 나라의 단위가 서로 달라 한 그래프에 겹칠 수 없습니다. 아래 표에서 비교해 주세요.</p>'
     else:
+        drawn = excel.plan(items, state.years, together=True)
         chart = charts.overlay(items, state.years, title, note, show=state.b if has_views(items) else '')
         chart = chart or f'<p>고른 나라에 견줄 수 있는 {BASES[state.b]} 자료가 없습니다.</p>'
     apart = [f'{s.country}({s.basis if s.sub is None else s.sub_basis})' for s in items if dd.ANNUALIZED in (s.basis, s.sub_basis)]
@@ -473,7 +452,7 @@ def _overlay(state, items, note):
                     f" 전기비 자료가 없는 나라: {', '.join(missing)}." if missing and state.ind != 'GDP(연간)' else ''])
     head, rows = rows_of(items, state.years)
     shown = ''.join('<tr>' + ''.join(f'<td>{esc(v) or "–"}</td>' for v in r) + '</tr>' for r in rows)
-    return (f'<section class="panel take"><h2>{esc(names)}</h2>{chart}<p class="foot">{esc(note + more)}</p>{tools(title, head, rows, note)}'
+    return (f'<section class="panel take"><h2>{esc(names)}</h2>{chart}<p class="foot">{esc(note + more)}</p>{tools(title, head, rows, note, drawn=drawn)}'
             f'<div class="scroll tall"><table class="values"><thead><tr>{"".join(f"<th>{esc(h)}</th>" for h in head)}</tr></thead><tbody>{shown}</tbody></table></div></section>')
 
 
@@ -545,4 +524,4 @@ def country(state, book):
     head, rows = rows_of(order, state.years)
     return (f'<div class="bar"><span class="group">{picks}</span><span class="right">{bases(state)}{periods(state)}</span></div>'
             f'<main class="country"><section class="panel take"><div class="title"><h1>{esc(state.country)}</h1><p>선은 전동비(금리·실업률·무역수지는 원래 값), 막대는 전기비입니다. 지표 이름을 누르면 크게 봅니다.</p></div>'
-            f'<div class="cards wide">{cards}</div><p class="foot">{esc(note)}</p>{tools(f"{state.country} 주요 지표", head, rows, note, chart=False)}</section></main>')
+            f'<div class="cards wide">{cards}</div><p class="foot">{esc(note)}</p>{tools(f"{state.country} 주요 지표", head, rows, note, chart=False, drawn=excel.plan(order, state.years))}</section></main>')
