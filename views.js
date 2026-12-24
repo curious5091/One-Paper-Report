@@ -5,7 +5,7 @@ import { esc, signed } from './charts.js'
 import { plan } from './excel.js'
 
 // 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-export const VERSION = '3.18'
+export const VERSION = '3.19'
 
 /** 로고를 누르면 가는 곳. 초기 페이지를 따로 만들면 여기만 바꿉니다. */
 export const HOME = 'view=board'
@@ -77,9 +77,9 @@ export function top(state, book, readAt, badge = '') {
   const menus = Object.entries(MENUS).map(([k, m]) => go(state, m, { view: k }, { on: state.view === k, cls: 'menu' })).join('')
   const options = ordered(book).map(s => `<option value="${esc(s.country)} ${esc(s.indicator)}">`).join('')
   return `<header><button class="brand" data-go="${HOME}" title="상황판으로"><span class="logo"><img src="app_icon.png" alt=""></span>`
-    + `<span><b>OPER${badge && `<span class="badge">${badge}</span>`}</b><small>DB에서 자료를 읽은 시각 ${readAt}</small></span></button><nav>${menus}</nav>`
-    + `<input id="find" list="find-list" placeholder="지표 찾기 (예: 한국 CPI)" aria-label="지표 찾기" autocomplete="off">`
-    + `<datalist id="find-list">${options}</datalist></header>`
+    + `<b>OPER${badge && `<span class="badge">${badge}</span>`}</b></button><nav>${menus}</nav>`
+    + `<div class="find"><input id="find" list="find-list" placeholder="지표 찾기 (예: 한국 CPI)" aria-label="지표 찾기" autocomplete="off">`
+    + `<datalist id="find-list">${options}</datalist><small>DB에서 자료를 읽은 시각 ${readAt}</small></div></header>`
 }
 
 export const footer = () =>
