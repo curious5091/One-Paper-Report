@@ -78,6 +78,7 @@ def page(at):
     ("week", ["다음 기준금리 결정", "자주 보는 지표", "&lt;b&gt;BEA&lt;/b&gt;"]),
     ("theme", ["나라별 소비자물가", "최신 값 순위", "실질금리 (물가를 뺀 기준금리)"]),
     ("country", ["소비자물가", "설비투자"]),
+    ("forecast", ["전망치 자료를 읽지 못했습니다"]),
     ("report", ["인쇄용 리포트"]),
 ])
 def test_every_menu_opens(run, view, words):

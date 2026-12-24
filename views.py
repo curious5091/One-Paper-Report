@@ -11,7 +11,7 @@ import dashboard_data as dd
 import excel
 from charts import signed
 
-MENUS = {'board': '상황판', 'week': '이번 주', 'theme': '주제별', 'country': '국가별', 'report': '인쇄용 리포트'}
+MENUS = {'board': '상황판', 'week': '이번 주', 'theme': '주제별', 'country': '국가별', 'forecast': '전망치', 'report': '인쇄용 리포트'}
 BASES = {'': '전체', 'yoy': '전동비', 'qoq': '전기비'}
 PERIODS = {'1': '1년', '3': '3년', '5': '5년', 'all': '전체'}
 BOARD = ['GDP(분기)', '기준금리', 'CPI', '실업률', '수출', '소매판매', '산업생산']
@@ -53,6 +53,8 @@ class State:
     p: str = '3'
     b: str = ''          # 차트에 보일 기준. 비면 둘 다
     week: str = ''
+    f: str = ''          # 전망치의 지표
+    y: str = ''          # 전망치의 대상 연도
 
     @property
     def years(self):
@@ -64,7 +66,7 @@ class State:
 
 
 # 메뉴마다 주소에 담는 값
-FIELDS = {'board': ('cell', 'p'), 'week': ('week',), 'theme': ('theme', 'ind', 'c', 'p', 'b'), 'country': ('country', 'p', 'b'), 'report': ()}
+FIELDS = {'board': ('cell', 'p'), 'week': ('week',), 'theme': ('theme', 'ind', 'c', 'p', 'b'), 'country': ('country', 'p', 'b'), 'forecast': ('f', 'y'), 'report': ()}
 
 
 def read_state(params, book):
@@ -111,7 +113,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.12'
+VERSION = '3.13'
 
 
 def footer(qr_url):

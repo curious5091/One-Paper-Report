@@ -10,6 +10,7 @@ from gspread_dataframe import get_as_dataframe
 from pytz import timezone
 
 import dashboard_data as dd
+import forecasts
 import report
 import views
 
@@ -62,6 +63,20 @@ def other_basis():
         return None
 
 
+@st.cache_data(ttl=600, show_spinner=False)
+def load_forecasts():
+    return forecasts.clean(get_as_dataframe(open_sheet().worksheet(forecasts.TAB)))
+
+
+def forecast_view(state):
+    """전망치 탭이 없거나 읽지 못해도 다른 화면은 그대로 쓸 수 있게 한다."""
+    try:
+        return forecasts.view(state, load_forecasts(), today_kst())
+    except Exception as e:
+        print(f"전망치 탭을 보여주지 못했습니다: {type(e).__name__}")
+        return '<p class="warn">전망치 자료를 읽지 못했습니다. 첫 자동수집 전이라면 수집이 끝난 뒤 보입니다.</p>'
+
+
 def move():
     go = st.session_state.screen.go
     if go:
@@ -91,6 +106,8 @@ try:
         body += views.theme(state, book)
     elif state.view == "country":
         body += views.country(state, book)
+    elif state.view == "forecast":
+        body += forecast_view(state)
     if state.view != "report":  # 리포트에는 QR이 이미 들어 있다
         body += views.footer(report.QR_CODE_URL)
     here = f'<i hidden data-here="{views.esc(views.query(state))}"></i>'
