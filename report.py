@@ -48,6 +48,11 @@ def build(df, book, now):
     country_order = dd.COUNTRY_ORDER
     indicator_sort_dict = {ind: i for i, ind in enumerate(dd.INDICATOR_ORDER)}
     df = dd.primary(df)
+    # Database에 없고 자동수집에만 있는 지표(천연가스 비축률)
+    known = set(zip(df['국가'], df['지표']))
+    added = [s.main for key, s in book.items() if key not in known]
+    if added:
+        df = pd.concat([df, *added], ignore_index=True)
     value_map = defaultdict(dict)
     meta = {}
 
@@ -136,7 +141,7 @@ def build(df, book, now):
         countries_printed += 1
 
         # [간격 조정] 박스 자체의 상하 패딩을 12px에서 5px로 줄여 내부 공백을 타이트하게 조절
-        html += f'<div style="background-color:{bg_color}; padding: 5px 12px; margin-bottom:24px; border:1px solid #ddd; page-break-inside: avoid;">'
+        html += f'<div style="background-color:{bg_color}; padding: 5px 12px; margin-bottom:12px; border:1px solid #ddd; page-break-inside: avoid;">'
         html += f'<h3>{_esc(country)}</h3>'
 
         key_y, key_q = (country, 'GDP(연간)'), (country, 'GDP(분기)')
@@ -163,8 +168,8 @@ def build(df, book, now):
             html += '<table><tr><th style="width:110px;">지표명</th>' + ''.join(f'<th style="white-space: nowrap;">{p}</th>' for p in all_p) + '</tr>'
             for k in sorted(other_keys, key=lambda x: indicator_sort_dict.get(x[1], 99)):
                 unit, base, _ = meta[k]
-                b_text = f", {_esc(base)}" if k[1] not in omit_base and not pd.isna(base) and base != '-' else ""
-                html += f'<tr><td style="text-align:left; padding-left:5px;"><b>{_esc(k[1])}</b> <span style="font-size:7pt;">({_esc(unit)}{b_text})</span></td>'
+                b_text = f", {_esc(base)}" if k[1] not in omit_base and not pd.isna(base) and base != '-' else ", EU" if k[1] == dd.GAS else ""
+                html += f'<tr><td style="text-align:left; padding-left:5px; white-space: nowrap;"><b>{_esc(k[1])}</b> <span style="font-size:7pt;">({_esc(unit)}{b_text})</span></td>'
                 html += ''.join(f'<td>{value_map[k].get(p, "")}</td>' for p in all_p)
                 html += '</tr>'
                 for basis, values in others.get(k, []):
@@ -174,6 +179,9 @@ def build(df, book, now):
             html += '</table>'
         html += '</div>'
 
-    html += '<div style="font-size:7.5pt; color:#444;">들여 쓴 행은 같은 지표의 다른 기준입니다. 한국은행 ECOS와 Eurostat에서 자동수집하며, 미국 수출·수입은 금액을 증가율로 환산했습니다.</div>'
+    html += '<div style="font-size:7.5pt; color:#444;">들여 쓴 행은 같은 지표의 다른 기준입니다. 한국은행 ECOS와 Eurostat에서 자동수집하며, 미국 수출·수입은 금액을 증가율로 환산했습니다.'
+    if any(i == dd.GAS for _, i in value_map):
+        html += ' 천연가스 비축률은 EU 전체의 월말 값(이번 달은 최근 집계일 값)이며 출처는 GIE AGSI입니다.'
+    html += '</div>'
     html += '</body></html>'
     return html

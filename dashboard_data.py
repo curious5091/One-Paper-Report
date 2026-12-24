@@ -6,8 +6,10 @@ import pandas as pd
 COUNTRY_ORDER = ['한국', '미국', '중국', '일본', '유로존', '베트남', '인도', '인도네시아', '폴란드']
 INDICATOR_ORDER = [
     'GDP(연간)', 'GDP(분기)', '기준금리', '실업률', 'PCE', 'CPI', 'PPI',
-    '무역수지', '수출', '수입', '소매판매', '산업생산', '건설투자', '설비투자', '부동산투자', '실질임금'
+    '무역수지', '수출', '수입', '소매판매', '산업생산', '건설투자', '설비투자', '부동산투자', '실질임금',
+    '천연가스 비축률'
 ]
+GAS = '천연가스 비축률'
 
 # 나라별 고정 색. 한국은 먹색, 나머지는 색각 이상 구분 검사를 통과한 순서
 COUNTRY_COLORS = {
@@ -256,6 +258,12 @@ def year_ago(series):
     day = series.last['기준시점'] - pd.DateOffset(years=1)
     row = series.main[series.main['기준시점'] == day]
     return row.iloc[0] if len(row) else None
+
+
+def month_open(series):
+    """비축률처럼 날마다 바뀌는 지표의 마지막 값이 그 달이 끝나기 전에 받은 것인지."""
+    last = series.last
+    return series.indicator == GAS and last['발표일'] < last['기준시점'] + pd.DateOffset(months=1)
 
 
 def at_period(frame, text):

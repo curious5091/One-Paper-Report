@@ -16,7 +16,7 @@ BASES = {'': '전체', 'yoy': '전동비', 'qoq': '전기비'}
 PERIODS = {'1': '1년', '3': '3년', '5': '5년', 'all': '전체'}
 BOARD = ['기준금리', 'CPI', 'GDP(분기)', '실업률', '산업생산', '소매판매', '수출']
 THEMES = {
-    '물가·금리': ['CPI', '기준금리', 'PPI', 'PCE'],
+    '물가·금리': ['CPI', '기준금리', 'PPI', 'PCE', dd.GAS],
     '성장': ['GDP(분기)', 'GDP(연간)', '산업생산', '소매판매', '건설투자', '설비투자', '부동산투자'],
     '고용': ['실업률', '실질임금'],
     '무역': ['수출', '수입', '무역수지'],
@@ -104,7 +104,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.08'
+VERSION = '3.09'
 
 
 def footer(qr_url):
@@ -191,7 +191,10 @@ def source_note(items):
     texts = sorted({s.last['기준시점_text'] for s in items})
     when = texts[0] if len(texts) == 1 else f'{texts[0]}~{texts[-1]}'
     converted = ' 미국 수출·수입은 금액을 증가율로 환산.' if any(s.converted for s in items) else ''
-    return f"출처: {', '.join(map(str, names)) or '표기 없음'}. 최신 값의 기준시점 {when}.{converted}"
+    gas = ' 비축률은 유로존이 아닌 EU 전체의 월말 값.' if any(s.indicator == dd.GAS for s in items) else ''
+    if any(dd.month_open(s) for s in items):
+        gas = gas[:-1] + '이며 이번 달은 최근 집계일 값.'
+    return f"출처: {', '.join(map(str, names)) or '표기 없음'}. 최신 값의 기준시점 {when}.{converted}{gas}"
 
 
 def rows_of(items, years):
@@ -211,8 +214,8 @@ def rows_of(items, years):
 
 # --- 전기비와 직전 대비 ---
 def change(indicator, now, before):
-    """금리와 실업률이 직전 값에서 몇 %p 움직였는지. 다른 지표는 ''."""
-    if indicator not in ('기준금리', '실업률') or before is None or pd.isna(before):
+    """금리, 실업률, 가스 비축률이 직전 값에서 몇 %p 움직였는지. 다른 지표는 ''."""
+    if indicator not in ('기준금리', '실업률', dd.GAS) or before is None or pd.isna(before):
         return ''
     d = round(now - before, 2)
     return f"<s>직전 대비 </s><b>{'+' if d > 0 else '−'}{abs(d):g}%p</b>" if d else '직전과 같음'
@@ -277,7 +280,7 @@ def detail(state, book):
     s = book[tuple(state.cell.split('|'))]
     ago = dd.year_ago(s)
     facts = [f"{s.last['기준시점_text']}", f"직전 {signed(s.indicator, s.prev['값'])} ({s.prev['기준시점_text']})" if s.prev is not None else '',
-             f"1년 전 {signed(s.indicator, ago['값'])}" if ago is not None else '']
+             f"1년 전 {signed(s.indicator, ago['값'])}" if ago is not None and not dd.month_open(s) else '']  # 월중 값을 1년 전 월말 값과 견주지 않는다
     peers = [o for (c, i), o in book.items() if i == s.indicator and c in dd.COUNTRY_ORDER[:5] and c != s.country
              and o.basis == s.basis and o.unit == s.unit and s.basis not in (dd.QOQ, dd.ANNUALIZED)]
     note = source_note([s])
@@ -384,6 +387,8 @@ def headline(indicator, items):
         title = f"{label}, {len(up or down)}개국 {'올라' if up and ups == '오르고' else '늘어' if up else downs}"
     else:
         title = f'{label}, 직전 값과 모두 같음'
+    if len(items) == 1:
+        return f"{items[0].country} {label}, 직전 값{'보다 오름' if up else '보다 내림' if down else '과 같음'}", '가장 최근 값을 직전 값과 비교했습니다.'
     parts = [f"{t}: {', '.join(c)}." for t, c in (('오른 곳', up), ('내린 곳', down), ('같은 곳', same)) if c]
     if other and len(other) < len(items):
         parts.append(f"전동비가 없는 {', '.join(other)}은(는) 세지 않았습니다.")
@@ -428,6 +433,8 @@ def _multiples(state, items, note):
         others = [o.main for o in lines if o is not s] if same_unit and s in lines else []
         cards += _card(state, s, s.country, '', (300, 112, 62), note, others, main_range, bar_range if s.qoq_basis == dd.QOQ else None, end)
     scale = '눈금은 나라끼리 같고, 회색 선은 나머지 나라입니다.' if same_unit else '나라마다 단위가 달라 눈금도 따로입니다.'
+    if len(items) == 1:
+        scale = ''
     if has_views(items):
         scale = f'선은 전동비, 막대는 전기비. {scale} 전기비만 볼 때는 나라마다 눈금을 따로 맞춥니다.'
     elif lines and lines[0].basis:
@@ -523,5 +530,5 @@ def country(state, book):
     cards = ''.join(_card(state, s, name(s.indicator), s.unit, (380, 128, 66), source_note([s])) for s in order)
     head, rows = rows_of(order, state.years)
     return (f'<div class="bar"><span class="group">{picks}</span><span class="right">{bases(state)}{periods(state)}</span></div>'
-            f'<main class="country"><section class="panel take"><div class="title"><h1>{esc(state.country)}</h1><p>선은 전동비(금리·실업률·무역수지는 원래 값), 막대는 전기비입니다. 지표 이름을 누르면 크게 봅니다.</p></div>'
+            f'<main class="country"><section class="panel take"><div class="title"><h1>{esc(state.country)}</h1><p>선은 전동비(금리·실업률·무역수지·비축률은 원래 값), 막대는 전기비입니다. 지표 이름을 누르면 크게 봅니다.</p></div>'
             f'<div class="cards wide">{cards}</div><p class="foot">{esc(note)}</p>{tools(f"{state.country} 주요 지표", head, rows, note, chart=False, drawn=excel.plan(order, state.years))}</section></main>')
