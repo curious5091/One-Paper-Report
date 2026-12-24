@@ -16,6 +16,8 @@ import views
 
 HERE = Path(__file__).parent
 SHEET_ID = "1OSzr7Kb0CrfFSXaD60BLoPknJDo28kC1B_L6CgxxMOw"
+# 프로그램이 채우는 '자동수집_전기비', '전망치' 탭은 담당자가 쓰는 시트와 다른 파일에 있다
+AUTO_ID = "1PxdJCkq4uHhNaN4GlRwxdNcCZLYX329f46vcYrv9nKE"
 
 st.set_page_config(page_title="One Page Economic Report - IBK ERI", layout="wide")
 # 화면을 창 끝까지 쓴다
@@ -32,10 +34,10 @@ def today_kst():
 
 
 @st.cache_resource(ttl=3000, show_spinner=False)
-def open_sheet():
+def open_sheet(file):
     scope = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
     credentials = Credentials.from_service_account_info(st.secrets["gcp"], scopes=scope)
-    return gspread.authorize(credentials).open_by_key(SHEET_ID)
+    return gspread.authorize(credentials).open_by_key(file)
 
 
 @st.cache_data(ttl=600, show_spinner=False, refresh_mode="background")
@@ -45,14 +47,14 @@ def load_database():
     10분이 지나면 먼저 갖고 있던 자료로 화면을 띄우고 뒤에서 새로 읽는다. 다음에 누를 때 새 자료가 보인다.
     갖고 있던 자료를 얼마나 오래 쓸지는 .streamlit/config.toml에서 정한다.
     """
-    raw = get_as_dataframe(open_sheet().worksheet("Database"))
+    raw = get_as_dataframe(open_sheet(SHEET_ID).worksheet("Database"))
     today = today_kst()
     return dd.clean(raw, today=today), *dd.releases(dd.parse(raw, today), today), datetime.now(timezone("Asia/Seoul"))
 
 
 @st.cache_data(ttl=600, show_spinner=False, refresh_mode="background")
 def load_other_basis():
-    return dd.clean(get_as_dataframe(open_sheet().worksheet("자동수집_전기비")), tie="last", today=today_kst())
+    return dd.clean(get_as_dataframe(open_sheet(AUTO_ID).worksheet("자동수집_전기비")), tie="last", today=today_kst())
 
 
 def other_basis():
@@ -69,7 +71,7 @@ def other_basis():
 
 @st.cache_data(ttl=600, show_spinner=False, refresh_mode="background")
 def load_forecasts():
-    return forecasts.clean(get_as_dataframe(open_sheet().worksheet(forecasts.TAB)))
+    return forecasts.clean(get_as_dataframe(open_sheet(AUTO_ID).worksheet(forecasts.TAB)))
 
 
 def forecast_view(state):
