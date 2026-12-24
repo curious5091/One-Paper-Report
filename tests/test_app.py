@@ -220,3 +220,10 @@ def test_gas_storage_shows_change_from_last_year_beside_the_last_move(run):
 def test_menus_follow_the_fixed_order():
     for names in (views.BOARD, *views.THEMES.values()):
         assert names == dd.in_order(names, dd.INDICATOR_ORDER)
+
+
+def test_card_names_the_source_of_the_shown_basis(run):
+    text = card(page(run(qoq(), view="theme", ind="CPI", b="qoq")), "한국|CPI")
+    shown = [t for t in text.split('<span class="src"')[1:] if " hidden" not in t.split(">")[0]]
+    assert len(shown) == 1 and shown[0].split(">")[1].startswith("한국은행<")
+    assert ">통계청, 한국은행<" in text
