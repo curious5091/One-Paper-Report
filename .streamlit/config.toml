@@ -1,7 +1,0 @@
-[theme]
-base = "light"
-primaryColor = "#1b64be"
-
-[runner]
-# 10분(ttl)이 지난 자료를 새로 읽는 동안 보여줄 수 있는 한도. ttl의 72배 = 12시간
-cacheBackgroundRefreshTTLMultiplier = 72
