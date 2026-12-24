@@ -58,14 +58,15 @@ def value_range(frames, zero=False):
 class Panel:
     """그래프 한 칸의 좌표계."""
 
-    def __init__(self, x0, x1, left, right, top, bottom, yrange):
+    def __init__(self, x0, x1, left, right, top, bottom, yrange, inset=INSET):
         self.x0, self.span = x0, (x1 - x0).days or 1
         self.left, self.right, self.top, self.bottom = left, right, top, bottom
         self.lo, self.hi = yrange
+        self.inset = inset  # 양 끝 막대가 눈금 글자를 덮지 않도록 띄운다
 
     def x(self, day):
-        inner = self.right - self.left - 2 * INSET  # 양 끝 막대가 눈금 글자를 덮지 않도록 띄운다
-        return self.left + INSET + (day - self.x0).days / self.span * inner
+        inner = self.right - self.left - 2 * self.inset
+        return self.left + self.inset + (day - self.x0).days / self.span * inner
 
     def y(self, value):
         return self.bottom - (value - self.lo) / (self.hi - self.lo) * (self.bottom - self.top)
@@ -95,12 +96,22 @@ class Panel:
         return out
 
     def bars(self, frame, months):
-        slot = (self.right - self.left - 2 * INSET) / (self.span / 30.44 / months + 1)
+        slot = (self.right - self.left - 2 * self.inset) / (self.span / 30.44 / months + 1)
         w, zero, out = max(1.5, min(16, slot * .66)), self.y(0), ''
         for n, (day, v) in enumerate(zip(frame['기준시점'], frame['값'])):
             y = self.y(v)
             color = BAR_LAST if n == len(frame) - 1 else BAR
             out += f'<rect x="{self.x(day) - w / 2:.1f}" y="{min(y, zero):.1f}" width="{w:.1f}" height="{max(abs(y - zero), .8):.1f}" fill="{color}"/>'
+        return out
+
+    def grouped(self, rows, months):
+        """나라별 막대를 시점마다 나란히 세운다. rows는 [(색, 자료)]."""
+        slot = (self.right - self.left - 2 * self.inset) / (self.span / 30.44 / months + 1)
+        w, zero, out = min(16, slot * .8 / len(rows)), self.y(0), ''
+        for n, (color, frame) in enumerate(rows):
+            for day, v in zip(frame['기준시점'], frame['값']):
+                y, x = self.y(v), self.x(day) + (n - len(rows) / 2) * w
+                out += f'<rect x="{x:.1f}" y="{min(y, zero):.1f}" width="{w * .92:.1f}" height="{max(abs(y - zero), .8):.1f}" fill="{color}"/>'
         return out
 
 
@@ -150,12 +161,17 @@ def _points(p, groups):
     return [at[d] for d in sorted(at)]
 
 
-def pair(series, years=3, w=356, line_h=170, bar_h=84, others=(), main_range=None, bar_range=None, note='', end=None):
-    """위에는 큰 기준(전동비 등)의 선, 아래에는 전기비 막대. 시간축을 함께 쓴다."""
+def pair(series, years=3, w=356, line_h=170, bar_h=84, others=(), main_range=None, bar_range=None, note='', end=None, show=''):
+    """위에는 큰 기준(전동비 등)의 선, 아래에는 전기비 막대. 시간축을 함께 쓴다.
+
+    show가 'yoy'면 선만, 'qoq'면 막대만 그린다. 그 자료가 없으면 빈 글자를 돌려준다.
+    """
     bars_only = series.basis in (dd.QOQ, dd.ANNUALIZED)
-    line = None if bars_only else series.main
-    bars = series.qoq
+    line = None if bars_only or show == 'qoq' else series.main
+    bars = None if show == 'yoy' else series.qoq
     frames = [f for f in (line, bars) if f is not None]
+    if not frames:
+        return ''
     cut, x0, x1 = window(frames, None if series.indicator == 'GDP(연간)' else years, end)
     line = cut[0] if line is not None else None
     bars = cut[-1] if bars is not None and not cut[-1].empty else None
@@ -181,32 +197,40 @@ def pair(series, years=3, w=356, line_h=170, bar_h=84, others=(), main_range=Non
     return _svg(w, round(y + 12), body, _points(p, groups), f'{series.country} {series.indicator}', note)
 
 
-def overlay(items, years, title, note, w=820, height=230):
-    """여러 나라를 겹친 그래프. 전동비와 전기비를 위아래로 나눈다. items는 Series 목록."""
-    step = [s for s in items if s.basis not in (dd.QOQ, dd.ANNUALIZED)]
+def overlay(items, years, title, note, w=820, height=230, show=''):
+    """여러 나라를 겹친 그래프. 전동비는 선, 전기비는 막대로 위아래에 나눈다. items는 Series 목록."""
+    step = [s for s in items if s.basis not in (dd.QOQ, dd.ANNUALIZED)] if show != 'qoq' else []
     first = [(s.country, s.main) for s in step]
-    second = [(s.country, s.qoq) for s in items if s.qoq is not None and s.qoq_basis == dd.QOQ]
+    second = [(s.country, s.qoq) for s in items if s.qoq is not None and s.qoq_basis == dd.QOQ] if show != 'yoy' else []
     frames = [f for _, f in first + second]
     if not frames:
         return ''
     cut, x0, x1 = window(frames, None if items[0].indicator == 'GDP(연간)' else years)
     left, right, y, body, p, groups = 46, w - 84, 0, '', None, []
+    months = dd.step_months(items[0].indicator)
+    inset = max(INSET, (right - left) / ((x1 - x0).days / 30.44 / months + 1) / 2) if second else INSET
+    if not first or not second:
+        height = height * 3 // 2
     for label, rows, start in ((step[0].basis or '값' if step else '', first, 0), (dd.QOQ, second, len(first))):
         rows = [(c, cut[start + k]) for k, (c, _) in enumerate(rows) if not cut[start + k].empty]
         if not rows:
             continue
-        p = Panel(x0, x1, left, right, y + 24, y + 24 + height, value_range([f for _, f in rows]))
-        body += text(left, y + 13, label + (f' ({step[0].unit})' if start == 0 and step else ' (%)'), 12, weight=600) + p.grid(5)
-        ends = []
-        for c, f in rows:
-            color = dd.COUNTRY_COLORS.get(c, '#666666')
-            body += p.line(f, color)
-            ends.append([p.y(f['값'].iloc[-1]), c])
-            groups.append((f'{c} {label}'.strip(), f))
-        ends.sort()
-        for k in range(1, len(ends)):
-            ends[k][0] = max(ends[k][0], ends[k - 1][0] + 15)
-        body += ''.join(text(right + 4, a + 4, c, 12, INK, weight=600) for a, c in ends)
+        lines = label != dd.QOQ
+        p = Panel(x0, x1, left, right, y + 24, y + 24 + height, value_range([f for _, f in rows], zero=not lines), inset)
+        body += text(left, y + 13, label + (f' ({step[0].unit})' if lines else ' (%)'), 12, weight=600) + p.grid(5)
+        colors = [dd.COUNTRY_COLORS.get(c, '#666666') for c, _ in rows]
+        if lines:
+            body += ''.join(p.line(f, color) for color, (_, f) in zip(colors, rows))
+            ends = sorted([p.y(f['값'].iloc[-1]), c] for c, f in rows)
+            for k in range(1, len(ends)):
+                ends[k][0] = max(ends[k][0], ends[k - 1][0] + 15)
+            body += ''.join(text(right + 4, a + 4, c, 12, INK, weight=600) for a, c in ends)
+        else:
+            body += p.grouped([(color, f) for color, (_, f) in zip(colors, rows)], months)
+            for k, (color, (c, _)) in enumerate(zip(colors, rows)):  # 막대는 놓인 순서대로 이름을 적는다
+                body += (f'<rect x="{right + 6}" y="{p.top + k * 18:.1f}" width="10" height="10" fill="{color}"/>'
+                         + text(right + 20, p.top + 9 + k * 18, c, 12, INK, weight=600))
+        groups += [(f'{c} {label}'.strip(), f) for c, f in rows]
         y = p.bottom + 20
     body += time_axis(p, x1, y + 4)
     return _svg(w, round(y + 12), body, _points(p, groups), title, note)

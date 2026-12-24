@@ -46,7 +46,7 @@ aside {min-width: 0;}
 .root .plain {font-weight: 700;} .root .plain:hover {text-decoration: underline; text-underline-offset: 3px;}
 .root .news {display: grid; grid-template-columns: 50px 1fr 66px 66px; width: 100%; padding: 5px 0; font-size: 13.5px;} button.news:hover {background: #f1f4f8;}
 .news > :nth-child(1), .news > :nth-child(4) {color: #55637a;} .news > :nth-child(3), .news > :nth-child(4) {text-align: right;} .news.head {font-size: 12px; color: #55637a;}
-.lead {display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 8px 4px 12px;} .lead h1 {font-size: 27px;} .lead p {font-size: 14px;} main.theme .lead {display: block; padding-bottom: 4px;} .right {margin-left: auto; display: flex; gap: 6px;}
+.lead {display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; padding: 8px 4px 12px;} .lead h1 {font-size: 27px;} .lead p {font-size: 14px;} main.theme .lead {display: block; padding-bottom: 4px;} .right {margin-left: auto; display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap;} .group + .label {margin-left: 14px;}
 .feed {width: 100%; border-collapse: collapse; margin-top: 6px; table-layout: fixed;} .feed th {text-align: left; font-size: 12px; font-weight: 400; color: #55637a; padding: 4px 8px 4px 0;}
 .feed td {padding: 8px 8px 8px 0; vertical-align: middle;} .feed th:nth-child(1) {width: 24%;} .feed th:nth-child(2) {width: 11%;} .feed th:nth-child(3) {width: 11%;} .feed th:nth-child(4) {width: 16%;} .feed th:nth-child(5) {width: 15%;}
 .num {font-size: 17px; white-space: nowrap;} .line {display: block;}
@@ -57,6 +57,8 @@ aside {min-width: 0;}
 .cards {display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 6px;}
 .cardhead {display: flex; justify-content: space-between; align-items: baseline;} .cardhead .plain {font-size: 15px;} .cardhead .v {font-size: 21px; font-weight: 700;} .cardhead small {margin-left: 3px;}
 .cardsub {display: flex; justify-content: space-between; font-size: 12px; color: #55637a; margin-bottom: 6px;}
+main.theme .picks:empty {display: none;} .root .picks {min-height: 23px; display: flex; gap: 2px; margin: 2px 0 8px;} .root .picks button {font-size: 12px; padding: 3px 9px; background: #e3e7ee; color: #45526a; border-radius: 3px;} .root .picks .on {background: #45526a; color: #fff;} .root .picks button:disabled {opacity: 1; background: none; color: #97a2b3; cursor: default;} .root .picks .on:disabled {background: #97a2b3; color: #fff;}
+.nodata {display: grid; place-items: center; color: #55637a; font-size: 13px;}
 /* 주제별·국가별: 칸마다 배경을 번갈아 칠한 격자. 파랑과 주황은 상황판에서 뜻이 있어 회색을 씁니다. */
 .cards .card {padding: 14px 16px 10px;} .cards .card:nth-child(odd) {background: #f1f2f4;}
 .values {border-collapse: collapse; width: 100%;} .values th, .values td {text-align: right; padding: 5px 10px; white-space: nowrap;} .values th {position: sticky; top: 0; background: #e9edf3; font-size: 13px;} .values th:first-child, .values td:first-child {text-align: left;} .values tr:nth-child(even) td {background: #f6f8fb;}
