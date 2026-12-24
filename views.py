@@ -116,11 +116,11 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.15'
+VERSION = '3.16'
 
 
 def footer(qr_url, read_at):
-    return (f'<footer><p>One Page Economic Report - IBK ERI (ver.{VERSION}). Made by curious@ibk.co.kr with ChatGPT / Version up with Gemini, Claude'
+    return (f'<footer><p><span><b class="onepage">One Page Economic Report</b> - IBK ERI (ver.{VERSION}).<br>Made by curious@ibk.co.kr with ChatGPT / Version up with Gemini, Claude</span>'
             f'<small>시트에서 자료를 읽은 시각 {read_at:%m-%d %H:%M}</small></p>'
             f'<div><img src="{esc(qr_url)}" alt="텔레그램 알림 구독 QR 코드"><b>텔레그램 알림 구독 QR</b></div></footer>')
 
