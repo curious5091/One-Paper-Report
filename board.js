@@ -65,7 +65,7 @@ function wrap(ctx, text, width) {
 
 // 패널 안의 그래프를 한 장의 PNG로 모은다. 제목과 출처도 함께 넣는다.
 async function savePng(button, box) {
-  const charts = [...box.querySelectorAll('svg.chart')]
+  const charts = [...box.querySelectorAll('svg.chart')].filter(s => !s.closest('[hidden]'))
   if (!charts.length) return say(button, '그래프 없음')
   const font = getComputedStyle(box).fontFamily
   const w = Math.max(...charts.map(s => +s.dataset.w)), h = Math.max(...charts.map(s => +s.dataset.h))
@@ -143,6 +143,16 @@ function hover(root, tip) {
   })
 }
 
+// 격자 한 칸에서 전체·전동비·전기비 가운데 하나만 보인다.
+function pick(card, mode) {
+  card.querySelectorAll('[data-pane]').forEach(e => { e.hidden = !e.dataset.pane.split(' ').includes(mode) })
+  card.querySelectorAll('[data-pick]').forEach(e => {
+    const on = e.dataset.pick === mode
+    e.classList.toggle('on', on)
+    e.setAttribute('aria-pressed', on)
+  })
+}
+
 export default function (component) {
   const { parentElement, data, setTriggerValue } = component
   const root = parentElement.querySelector('.root')
@@ -151,6 +161,11 @@ export default function (component) {
   const menu = root.querySelector('.menu.on')?.dataset.go.split('&')[0]
   root.innerHTML = data.html
   root.shown = data.html
+  // 칸마다 고른 보기는 기간을 바꿔도 남기고, 상단에서 전체를 바꾸면 지운다
+  const all = root.querySelector('[data-all].on')?.dataset.all
+  if (all !== undefined && all !== root.all) { root.all = all; root.picked = {} }
+  root.picked ??= {}
+  root.querySelectorAll('[data-card]').forEach(c => { if (root.picked[c.dataset.card]) pick(c, root.picked[c.dataset.card]) })
   const tip = document.createElement('div')
   tip.className = 'tip'
   tip.hidden = true
@@ -162,6 +177,15 @@ export default function (component) {
     const button = e.target.closest('button')
     if (!button || button.disabled) return
     const box = button.closest('.take'), { go, star } = button.dataset
+    if (button.dataset.pick) {
+      const card = button.closest('[data-card]')
+      root.picked[card.dataset.card] = button.dataset.pick
+      return pick(card, button.dataset.pick)
+    }
+    if (button.dataset.all !== undefined) {
+      root.picked = {}
+      root.querySelectorAll('[data-card]').forEach(c => pick(c, button.dataset.all || 'all'))
+    }
     if (go) return setTriggerValue('go', go)
     if (star) {
       const keys = favorites()

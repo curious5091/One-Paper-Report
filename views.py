@@ -14,6 +14,7 @@ import dashboard_data as dd
 from charts import signed
 
 MENUS = {'board': '상황판', 'week': '이번 주', 'theme': '주제별', 'country': '국가별', 'report': '인쇄용 리포트'}
+BASES = {'': '전체', 'yoy': '전동비', 'qoq': '전기비'}
 PERIODS = {'1': '1년', '3': '3년', '5': '5년', 'all': '전체'}
 BOARD = ['기준금리', 'CPI', 'GDP(분기)', '실업률', '산업생산', '소매판매', '수출']
 THEMES = {
@@ -45,6 +46,7 @@ class State:
     c: str = ''          # 겹쳐 볼 나라, 쉼표로 구분
     country: str = '한국'
     p: str = '3'
+    b: str = ''          # 차트에 보일 기준. 비면 둘 다
     week: str = ''
 
     @property
@@ -57,7 +59,7 @@ class State:
 
 
 # 메뉴마다 주소에 담는 값
-FIELDS = {'board': ('cell', 'p'), 'week': ('week',), 'theme': ('theme', 'ind', 'c', 'p'), 'country': ('country', 'p'), 'report': ()}
+FIELDS = {'board': ('cell', 'p'), 'week': ('week',), 'theme': ('theme', 'ind', 'c', 'p', 'b'), 'country': ('country', 'p', 'b'), 'report': ()}
 
 
 def read_state(params, book):
@@ -69,6 +71,8 @@ def read_state(params, book):
         s = replace(s, view='board')
     if s.p not in PERIODS:
         s = replace(s, p='3')
+    if s.b not in BASES:
+        s = replace(s, b='')
     if tuple(s.cell.split('|')) not in book:
         s = replace(s, cell='한국|CPI' if ('한국', 'CPI') in book else next(iter(book.values())).key)
     if s.theme not in THEMES:
@@ -102,7 +106,7 @@ def top(state, book, test_app):
 
 
 # 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-VERSION = '3.06'
+VERSION = '3.07'
 
 
 def footer(qr_url):
@@ -116,7 +120,54 @@ def _ordered(book):
 
 
 def periods(state):
-    return '<span class="group" aria-label="기간">' + ''.join(go(state, t, state.p == k, p=k) for k, t in PERIODS.items()) + '</span>'
+    return '<span class="label">기간</span><span class="group" aria-label="기간">' + ''.join(go(state, t, state.p == k, p=k) for k, t in PERIODS.items()) + '</span>'
+
+
+def has_views(items):
+    """전동비와 전기비를 나눠 볼 지표인지. 금리·실업률·무역수지와 연간 성장률은 나누지 않는다."""
+    return any(s.basis and s.indicator != 'GDP(연간)' for s in items) and any(s.qoq is not None for s in items)
+
+
+def bases(state):
+    """화면의 모든 차트를 한꺼번에 바꾸는 단추."""
+    return '<span class="label">차트</span><span class="group" aria-label="차트에 보일 기준">' + ''.join(
+        go(state, t, state.b == k, b=k).replace('<button ', f'<button data-all="{k}" ', 1) for k, t in BASES.items()) + '</span>'
+
+
+def _card(state, s, title, unit, size, note, others=(), main_range=None, bar_range=None, end=None):
+    """격자 한 칸. 전체·전동비·전기비 차트를 모두 담아 두고 칸마다 골라 보인다."""
+    draw = lambda show, r=None: charts.pair(s, state.years, *size, others, main_range, r, note, end, show)
+    small = f'<small>{esc(unit)}</small>' if unit else ''
+    value = f'<span class="v"{{}}>{signed(s.indicator, s.last["값"])}{small}</span>'
+    sub = f'<div class="cardsub"{{}}><span>{esc(s.last["기준시점_text"])}</span>{second(s, False)}</div>'
+    head = go(state, esc(title), cls='plain', view='board', cell=s.key)
+    if not s.basis or s.indicator == 'GDP(연간)':
+        return f'<div class="card"><div class="cardhead">{head}{value.format("")}</div>{sub.format("")}<div class="picks"></div>{draw("", bar_range)}</div>'
+    yoy, qoq = draw('yoy') if s.basis == dd.YOY else '', draw('qoq')
+    now = state.b
+    at = lambda *keys: f' data-pane="{" ".join(k or "all" for k in keys)}"' + ('' if now in keys else ' hidden')
+    none = f'<div class="nodata" style="aspect-ratio: {size[0]} / {sum(size[1:]) + 84}"{{}}>{{}} 자료 없음</div>'
+    if s.sub is not None and s.basis == dd.YOY:  # 전기비만 볼 때는 큰 숫자도 전기비로 바꾼다
+        when = '' if s.sub_last['기준시점_text'] == s.last['기준시점_text'] else f" <i>{short_period(s.last, s.sub_last)}</i>"
+        value = value.format(at('', 'yoy')) + f'<span class="v"{at("qoq")}>{signed(s.indicator, s.sub_last["값"])}{small and "<small>%</small>"}</span>'
+        sub = sub.format(at('', 'yoy')) + (f'<div class="cardsub"{at("qoq")}><span>{esc(s.sub_last["기준시점_text"])}</span>'
+                                          f"<span class='q'>{s.basis} <b>{signed(s.indicator, s.last['값'])}</b>{when}</span></div>")
+    else:  # 없는 기준을 볼 때는 큰 숫자를 비우고, 있는 값은 이름을 붙여 작게 적는다
+        has, lacks = ('yoy', 'qoq') if yoy else ('qoq', 'yoy')
+        value = value.format(at('', has)) + f'<span class="v"{at(lacks)}>–</span>'
+        sub = sub.format(at('', has)) + (f'<div class="cardsub"{at(lacks)}><span>{esc(s.last["기준시점_text"])}</span>'
+                                         f"<span class='q'>{s.basis} <b>{signed(s.indicator, s.last['값'])}</b></span></div>")
+    if yoy and qoq:
+        panes = f'<div{at("")}>{draw("", bar_range)}</div><div{at("yoy")}>{yoy}</div><div{at("qoq")}>{qoq}</div>'
+    elif yoy:
+        panes = f'<div{at("", "yoy")}>{yoy}</div>' + none.format(at('qoq'), '전기비')
+    else:
+        panes = f'<div{at("")}>{draw("", bar_range)}</div><div{at("qoq")}>{qoq}</div>' + none.format(at('yoy'), '전동비')
+    missing = {'yoy': not yoy, 'qoq': not qoq}
+    tabs = ''.join(f'<button data-pick="{k or "all"}" class="{"on" if k == now else ""}" aria-pressed="{str(k == now).lower()}"'
+                   f'{" disabled" if missing.get(k) else ""}>{t}</button>' for k, t in BASES.items())
+    return (f'<div class="card" data-card="{esc(s.key)}"><div class="cardhead">{head}{value}</div>{sub}'
+            f'<div class="picks" role="group" aria-label="{esc(title)} 차트">{tabs}</div>{panes}</div>')
 
 
 # --- 가져가기 ---
@@ -376,7 +427,7 @@ def theme(state, book):
                   else f'<button class="chip" disabled title="다섯 나라까지 고를 수 있습니다">{esc(s.country)}</button>')
     clear = go(state, '모두 보기', cls='plain', c='') if state.picked else ''
     bar = (f'<div class="bar"><nav>{tabs}</nav><span class="group">{chips}</span></div>'
-           f'<div class="bar second"><span class="label">겹쳐 볼 나라</span><span class="group">{picks}</span>{clear}<span class="right">{periods(state)}</span></div>')
+           f'<div class="bar second"><span class="label">겹쳐 볼 나라</span><span class="group">{picks}</span>{clear}<span class="right">{bases(state) if has_views(items) else ""}{periods(state)}</span></div>')
     title, text = headline(state.ind, items)
     chosen = [s for s in items if s.country in state.picked]
     note = source_note(chosen if len(chosen) > 1 else items)
@@ -397,14 +448,15 @@ def _multiples(state, items, note):
     cards = ''
     for s in items:
         others = [o.main for o in lines if o is not s] if same_unit and s in lines else []
-        cards += (f'<div class="card"><div class="cardhead">{go(state, esc(s.country), cls="plain", view="board", cell=s.key)}<span class="v">{signed(s.indicator, s.last["값"])}</span></div>'
-                  f'<div class="cardsub"><span>{esc(s.last["기준시점_text"])}</span>{second(s, False)}</div>'
-                  + charts.pair(s, state.years, 300, 112, 62, others, main_range, bar_range if s.qoq_basis == dd.QOQ else None, note, end) + '</div>')
+        cards += _card(state, s, s.country, '', (300, 112, 62), note, others, main_range, bar_range if s.qoq_basis == dd.QOQ else None, end)
     scale = '눈금은 나라끼리 같고, 회색 선은 나머지 나라입니다.' if same_unit else '나라마다 단위가 달라 눈금도 따로입니다.'
+    if has_views(items):
+        scale = f'선은 전동비, 막대는 전기비. {scale} 전기비만 볼 때는 나라마다 눈금을 따로 맞춥니다.'
+    elif lines and lines[0].basis:
+        scale = f'선은 전동비. {scale}'
     head, rows = rows_of(items, state.years)
-    return (f'<section class="panel take"><div class="title"><h2>나라별 {esc(name(state.ind))}</h2><p>선은 전동비, 막대는 전기비. {scale}</p></div>'
-            .replace('선은 전동비, 막대는 전기비. ', '' if lines and not lines[0].basis else '선은 전동비, 막대는 전기비. ')
-            + f'<div class="cards">{cards}</div><p class="foot">{esc(note)}</p>{tools(f"나라별 {state.ind}", head, rows, note)}</section>')
+    return (f'<section class="panel take"><div class="title"><h2>나라별 {esc(name(state.ind))}</h2><p>{scale}</p></div>'
+            f'<div class="cards">{cards}</div><p class="foot">{esc(note)}</p>{tools(f"나라별 {state.ind}", head, rows, note)}</section>')
 
 
 def _overlay(state, items, note):
@@ -413,7 +465,8 @@ def _overlay(state, items, note):
     if len({s.unit for s in items}) > 1:
         chart = '<p>고른 나라의 단위가 서로 달라 한 그래프에 겹칠 수 없습니다. 아래 표에서 비교해 주세요.</p>'
     else:
-        chart = charts.overlay(items, state.years, title, note)
+        chart = charts.overlay(items, state.years, title, note, show=state.b if has_views(items) else '')
+        chart = chart or f'<p>고른 나라에 견줄 수 있는 {BASES[state.b]} 자료가 없습니다.</p>'
     apart = [f'{s.country}({s.basis if s.sub is None else s.sub_basis})' for s in items if dd.ANNUALIZED in (s.basis, s.sub_basis)]
     missing = [s.country for s in items if s.basis == dd.YOY and s.sub is None]
     more = ''.join([f" {', '.join(apart)}은 계산 방식이 달라 전기비 그래프에서 뺐습니다." if apart else '',
@@ -465,10 +518,11 @@ def _ranking(state, items, book):
         rows += f'<tr class="{"late" if late else ""}"><th>{esc(s.country)}{when}</th>{first}<td class="gap"></td>{last}</tr>'
     head = (f'<tr class="groups"><th></th><th colspan="2" class="yoy">{"최신 값" if plain else "전동비"}</th><td class="gap"></td>'
             f'<th colspan="2" class="qoq">{"변화" if plain else "전기비"}</th></tr>')
+    old = '회색 막대는 가장 최근 시점보다 두 시점 이상 늦은 자료입니다. ' if 'class="late"' in rows else ''
     foot = '실업률 기준은 나라마다 다릅니다(한국·미국은 계절조정).' if state.ind == '실업률' else ''
     if any(s.qoq_basis == dd.ANNUALIZED for s in items):
         foot = '미국 전기비연율은 전기비를 1년치로 늘린 값이라 막대로 견주지 않습니다.'
-    return f'<section class="panel"><h2>최신 값 순위</h2><table class="rank">{head}{rows}</table><p class="foot">{foot}</p></section>'
+    return f'<section class="panel"><h2>최신 값 순위</h2><table class="rank">{head}{rows}</table><p class="foot">{old}{foot}</p></section>'
 
 
 def _real(book):
@@ -476,7 +530,8 @@ def _real(book):
     most = [r[3] for r in rows]
     body = ''.join(f'<tr class="{"late" if late else ""}"><th>{esc(c)}{f"<small>{esc(late)}</small>" if late else ""}</th>{_bar(d, most)}'
                    f'<td class="num">{"+" if d > 0 else ""}{signed("기준금리", d)}</td><td><small>{signed("기준금리", r)} − {signed("", p)}</small></td></tr>' for c, r, p, d, late in rows)
-    return f'<section class="panel"><h2>실질금리 (물가를 뺀 기준금리)</h2><p>기준금리에서 최신 소비자물가 상승률을 뺀 값, %p</p><table class="rank real">{body}</table></section>'
+    old = '<p class="foot">회색 막대는 금리나 물가 자료가 다른 나라보다 2개월 이상 늦은 나라입니다. 나라 이름 아래에 그 시점을 적었습니다.</p>' if any(r[4] for r in rows) else ''
+    return f'<section class="panel"><h2>실질금리 (물가를 뺀 기준금리)</h2><p>기준금리에서 최신 소비자물가 상승률을 뺀 값, %p</p><table class="rank real">{body}</table>{old}</section>'
 
 
 # --- 국가별 ---
@@ -485,14 +540,9 @@ def country(state, book):
     items = {i: book[(state.country, i)] for i in dd.in_order([i for c, i in book if c == state.country], dd.INDICATOR_ORDER)}
     order = [items[i] for t in THEMES.values() for i in t if i in items]
     order += [s for s in items.values() if s not in order]
-    cards = ''
-    for s in order:
-        cards += (f'<div class="card"><div class="cardhead">{go(state, esc(name(s.indicator)), cls="plain", view="board", cell=s.key)}'
-                  f'<span class="v">{signed(s.indicator, s.last["값"])}<small>{esc(s.unit)}</small></span></div>'
-                  f'<div class="cardsub"><span>{esc(s.last["기준시점_text"])}</span>{second(s, False)}</div>'
-                  f'{charts.pair(s, state.years, 380, 128, 66, note=source_note([s]))}</div>')
     note = source_note(order)
+    cards = ''.join(_card(state, s, name(s.indicator), s.unit, (380, 128, 66), source_note([s])) for s in order)
     head, rows = rows_of(order, state.years)
-    return (f'<div class="bar"><span class="group">{picks}</span><span class="right">{periods(state)}</span></div>'
+    return (f'<div class="bar"><span class="group">{picks}</span><span class="right">{bases(state)}{periods(state)}</span></div>'
             f'<main class="country"><section class="panel take"><div class="title"><h1>{esc(state.country)}</h1><p>선은 전동비(금리·실업률·무역수지는 원래 값), 막대는 전기비입니다. 지표 이름을 누르면 크게 봅니다.</p></div>'
             f'<div class="cards wide">{cards}</div><p class="foot">{esc(note)}</p>{tools(f"{state.country} 주요 지표", head, rows, note, chart=False)}</section></main>')

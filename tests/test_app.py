@@ -133,3 +133,31 @@ def test_report_escapes_cells_and_uses_the_common_basis():
 
 def test_board_news_names_the_basis(run):
     assert "미국 PCE <small>전동비</small>" in page(run(qoq()))
+
+
+def card(text, key):
+    return text.split(f'data-card="{key}"')[1].split('<div class="card"')[0]
+
+
+def test_chart_basis_in_the_address(run):
+    both, only = (page(run(qoq(), view="theme", ind="CPI", b=b)) for b in ("", "qoq"))
+    korea = card(only, "한국|CPI")
+    assert '<div data-pane="qoq"><svg' in korea and '<div data-pane="all" hidden>' in korea
+    assert '<div data-pane="all"><svg' in card(both, "한국|CPI")
+    assert '<span class="v" data-pane="qoq">0.2</span>' in korea  # 큰 숫자도 전기비
+
+
+def test_missing_basis_is_not_mislabeled(run):
+    usa = card(page(run(qoq(), view="theme", ind="CPI", b="qoq")), "미국|CPI")
+    assert '<span class="v" data-pane="qoq">–</span>' in usa and "전기비 자료 없음" in usa
+    assert 'data-pick="qoq" class="on" aria-pressed="true" disabled' in usa
+
+
+def test_no_basis_switch_for_policy_rate(run):
+    text = page(run(qoq(), view="theme", ind="기준금리", b="qoq"))
+    assert "data-pick" not in text and "data-all" not in text and 'class="chart"' in text
+
+
+def test_overlay_draws_only_the_chosen_basis(run):
+    chart = page(run(qoq(), view="theme", ind="CPI", c="한국,미국", b="yoy")).split('<svg class="chart"')[1].split("</svg>")[0]
+    assert "전동비 (%)" in chart and "전기비 (%)" not in chart
