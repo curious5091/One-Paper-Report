@@ -38,15 +38,19 @@ def open_sheet():
     return gspread.authorize(credentials).open_by_key(SHEET_ID)
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False, refresh_mode="background")
 def load_database():
-    """(정리한 자료, 최근 1년 발표 목록, 발표일이 없는 최신 값의 수)"""
+    """(정리한 자료, 최근 1년 발표 목록, 발표일이 없는 최신 값의 수, 읽은 시각)
+
+    10분이 지나면 먼저 갖고 있던 자료로 화면을 띄우고 뒤에서 새로 읽는다. 다음에 누를 때 새 자료가 보인다.
+    갖고 있던 자료를 얼마나 오래 쓸지는 .streamlit/config.toml에서 정한다.
+    """
     raw = get_as_dataframe(open_sheet().worksheet("Database"))
     today = today_kst()
-    return dd.clean(raw, today=today), *dd.releases(dd.parse(raw, today), today)
+    return dd.clean(raw, today=today), *dd.releases(dd.parse(raw, today), today), datetime.now(timezone("Asia/Seoul"))
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False, refresh_mode="background")
 def load_other_basis():
     return dd.clean(get_as_dataframe(open_sheet().worksheet("자동수집_전기비")), tie="last", today=today_kst())
 
@@ -63,7 +67,7 @@ def other_basis():
         return None
 
 
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=600, show_spinner=False, refresh_mode="background")
 def load_forecasts():
     return forecasts.clean(get_as_dataframe(open_sheet().worksheet(forecasts.TAB)))
 
@@ -85,7 +89,7 @@ def move():
 
 try:
     with st.spinner("자료를 불러오는 중입니다"):
-        df, recent, missing = load_database()
+        df, recent, missing, read_at = load_database()
         other = other_basis()
     book = dd.build(df, other)
     if not book:
@@ -109,7 +113,7 @@ try:
     elif state.view == "forecast":
         body += forecast_view(state)
     if state.view != "report":  # 리포트에는 QR이 이미 들어 있다
-        body += views.footer(report.QR_CODE_URL)
+        body += views.footer(report.QR_CODE_URL, read_at)
     here = f'<i hidden data-here="{views.esc(views.query(state))}"></i>'
     screen(key="screen", data={"html": here + body}, on_go_change=move)
     if state.view == "report":
