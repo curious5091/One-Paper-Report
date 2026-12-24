@@ -5,7 +5,7 @@ import { esc, signed } from './charts.js'
 import { plan } from './excel.js'
 
 // 화면을 고칠 때마다 0.01씩 올립니다 (N.NN)
-export const VERSION = '3.20'
+export const VERSION = '3.21'
 
 /** 로고를 누르면 가는 곳. 초기 페이지를 따로 만들면 여기만 바꿉니다. */
 export const HOME = 'view=board'
